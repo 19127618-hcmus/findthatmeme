@@ -1,7 +1,7 @@
 """Model nhỏ đoán nghĩa của từ không có trong bảng (app/meanings.py). Chạy ngay trên máy chủ, không gọi API nào.
 
 Model: Alibaba-NLP/gte-multilingual-base (Apache-2.0), bản ONNX int8, đã bỏ các token không phải tiếng Việt/Latin
-và cắt thành các file dưới 100MB cho GitHub. Tạo lại bằng `tools/build_semantic.py`.
+và tách trọng số ra các file weights.* dưới 100MB cho GitHub. Tạo lại bằng `tools/build_semantic.py`.
 Chỉ nạp vào bộ nhớ ở lần đầu có người tìm một từ lạ.
 """
 
@@ -22,8 +22,11 @@ class Encoder:
         import onnxruntime as ort
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1  # Vercel chỉ có 1 vCPU
-        data = b"".join(p.read_bytes() for p in sorted(folder.glob("model.onnx.*")))
-        self.session = ort.InferenceSession(data, opts, providers=["CPUExecutionProvider"])
+        # Trọng số được map thẳng từ file weights.*, không chép vào RAM: nạp model tốn ~20MB thay vì ~700MB lúc cao điểm.
+        # Prepacking và arena sẽ tạo thêm bản sao trong RAM, tắt đi thì mỗi lần đoán chỉ chậm hơn khoảng 10ms.
+        opts.add_session_config_entry("session.disable_prepacking", "1")
+        opts.enable_cpu_mem_arena = opts.enable_mem_pattern = False
+        self.session = ort.InferenceSession(str(folder / "model.onnx"), opts, providers=["CPUExecutionProvider"])
         self.vocab = {piece: (i, score) for i, (piece, score) in enumerate(json.loads((folder / "vocab.json").read_text("utf-8")))}
         self.max_len = max(map(len, self.vocab))
         self.unk = min(s for _, s in self.vocab.values()) - 10

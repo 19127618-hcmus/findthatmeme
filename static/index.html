@@ -227,7 +227,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-let state = { q: "", category: "", review: "", mine: "", smart: "" }, shown = 0, me = null, loadSeq = 0;
+let state = { q: "", category: "", review: "", mine: "", smart: "" }, shown = 0, me = null, loadCtl;
 const PAGE = 60;
 let deb;
 const isAdmin = () => me?.role === "admin";
@@ -292,8 +292,14 @@ async function api(url, opts) {  // fetch + báo lỗi phân quyền
 }
 
 // ---------- Tab lọc ----------
+let counts = {};
 async function loadReview() {
-  const n = await (await fetch("/api/review-counts")).json();
+  counts = await (await fetch("/api/review-counts")).json();
+  await ready;
+  drawReview();
+}
+function drawReview() {
+  const n = counts;
   let tabs = [["", "Tất cả", n.all]];
   if (isAdmin()) tabs = [["", "Tất cả", n.all], ["approval", "Chờ admin duyệt", n.approval], ["done", "Đã phân tích", n.done],
                          ["review", "Chưa phân tích", n.review], ["dupes", "Nghi trùng", n.dupes]];
@@ -309,7 +315,7 @@ $("#review").onclick = e => {
   const k = c.dataset.r;
   if (k === "dupes") { showPairs(); return; }
   state.mine = k === "mine" ? "1" : ""; state.review = k === "mine" ? "" : k;
-  loadReview(); load(); toTop();
+  drawReview(); load(); toTop();
 };
 
 async function loadCats() {
@@ -319,7 +325,10 @@ async function loadCats() {
     .concat(cats.map(c => `<button class="chip ${state.category === c.name ? "on" : ""}" data-c="${esc(c.name)}">${esc(c.name)}<span>${c.count}</span></button>`)).join("");
   catFade();
 }
-$("#cats").onclick = e => { const c = e.target.closest(".chip"); if (!c) return; state.category = c.dataset.c; loadCats(); load(); toTop(); };
+$("#cats").onclick = e => { const c = e.target.closest(".chip"); if (!c) return;
+  state.category = c.dataset.c;
+  $("#cats").querySelectorAll(".chip").forEach(b => b.classList.toggle("on", b === c));
+  load(); toTop(); };
 
 // Dải danh mục cuộn ngang: mờ mép và hiện mũi tên ở phía còn nội dung
 function catFade() {
@@ -337,16 +346,26 @@ const toTop = () => { if (scrollY > 200) scrollTo(0, 0); };
 function setQuery(q, smart = "") { clearTimeout(deb); state.q = q; state.smart = smart; $("#q").value = q; load(); toTop(); }
 
 async function load(more = false) {
-  const seq = ++loadSeq;
+  loadCtl?.abort();  // bỏ lượt tìm cũ còn dở
+  const ctl = loadCtl = new AbortController();
   if (!more) shown = 0;
   $("#smart").disabled = !state.q.trim();
   $("#smart").classList.toggle("on", !!state.smart);
   if (state.smart && !more) { gridItems = []; $("#more").style.display = "none"; $("#grid").innerHTML = `<div class="empty">Đang tìm theo nghĩa của “${esc(state.q)}”…</div>`; }
   // Bỏ tham số rỗng khỏi URL
   const p = new URLSearchParams(Object.entries({ ...state, limit: PAGE, offset: shown }).filter(([, v]) => v !== ""));
-  const res = await fetch("/api/memes?" + p);
-  const memes = res.ok ? await res.json() : [];
-  if (seq !== loadSeq) return;  // đã có lượt tìm mới hơn
+  let res, memes;
+  try {
+    res = await fetch("/api/memes?" + p, { signal: ctl.signal });
+    memes = res.ok ? await res.json() : [];
+  } catch (e) {
+    if (ctl.signal.aborted) return;
+    toast("Mất kết nối, thử lại sau");
+    if (!gridItems.length) $("#grid").innerHTML = `<div class="empty">Không tải được danh sách meme.</div>`;
+    return;
+  }
+  await ready;
+  if (ctl !== loadCtl) return;  // đã có lượt tìm mới hơn
   if (!res.ok) toast("Lỗi tải danh sách meme (" + res.status + ")");
   if (more) addToGrid(memes);
   else if (memes.length) { gridItems = []; buildColumns(); addToGrid(memes); }
@@ -375,7 +394,7 @@ function addToGrid(memes) {
   for (const m of memes) {
     let i = 0;
     for (let k = 1; k < colCount; k++) if (colHeights[k] < colHeights[i]) i = k;
-    cols[i].insertAdjacentHTML("beforeend", card(m));
+    cols[i].insertAdjacentHTML("beforeend", card(m, gridItems.length < colCount * 2));
     // Ước lượng chiều cao theo tỉ lệ ảnh (biết trước từ API) + phần chữ bên dưới
     colHeights[i] += (m.width && m.height ? m.height / m.width : 1) + (m.status === "done" ? 0.32 : 0.25);
     gridItems.push(m);
@@ -390,7 +409,8 @@ window.addEventListener("resize", () => {
   }, 150);
 });
 
-function card(m) {
+// first: ảnh nằm ngay đầu trang, tải liền thay vì chờ trình duyệt tính xong bố cục
+function card(m, first) {
   const kws = [...m.keywords_vi, ...m.user_tags].slice(0, 10).join(", ");
   const badge = !m.approved ? `<span class="badge warn">${ic("clock")}Chờ admin duyệt</span>`
               : !isAdmin() ? ""
@@ -399,7 +419,7 @@ function card(m) {
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : "";
   const done = m.status === "done";
   return `<div class="card" data-id="${m.id}">${badge}
-    <button class="thumb" aria-label="Xem ${esc(m.title || "ảnh chưa phân tích")}"><img loading="lazy" src="${esc(m.url)}"${dims} alt=""></button>
+    <button class="thumb" aria-label="Xem ${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" src="${esc(m.url)}"${dims} alt=""></button>
     <div class="meta"><div>${done ? `${m.near?.length ? `<div class="near">≈ ${esc(m.near.join(", "))}</div>` : ""}<div class="t">${esc(m.title)}</div><div class="k">${esc(kws)}</div>` : ""}</div>
       <button class="btn primary copybtn" data-f="${esc(m.url)}" title="Copy ảnh (dán vào Messenger, Zalo…)">${ic("copy")}Copy</button></div></div>`;
 }
@@ -424,7 +444,9 @@ async function copyImage(url, btn) {
     const c = document.createElement("canvas");
     c.width = img.naturalWidth; c.height = img.naturalHeight;
     c.getContext("2d").drawImage(img, 0, 0);
-    return new Promise(r => c.toBlob(r, "image/png"));
+    const blob = await new Promise(r => c.toBlob(r, "image/png"));
+    c.width = c.height = 0;  // Safari giữ bộ nhớ canvas rất lâu nếu không thu nhỏ lại
+    return blob;
   };
   const done = (msg, ok) => {
     toast(msg);
@@ -501,6 +523,12 @@ async function openDetail(id) {
     await api(`/api/memes/${id}`, { method: "DELETE" }); toast(m.approved ? "Đã xoá" : "Đã từ chối và xoá ảnh"); d.close(); refresh();
   };
 }
+// Đóng hộp thoại thì bỏ nội dung để trình duyệt giải phóng ảnh gốc và ảnh xem trước (blob)
+$("#dlg").addEventListener("close", e => {
+  if (e.target.open) return;  // đã mở lại ngay với nội dung khác
+  e.target.querySelectorAll('img[src^="blob:"]').forEach(i => URL.revokeObjectURL(i.src));
+  e.target.innerHTML = "";
+});
 $("#dlg").addEventListener("click", e => { if (e.target.id === "dlg") e.target.close(); });
 
 let maxBytes = 20 * 1048576;
@@ -516,6 +544,7 @@ async function shrink(file) {
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
   ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
   const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.88));
   return new File([blob], (file.name || "paste").replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
 }
@@ -622,7 +651,9 @@ const drop = $("#drop");
 document.addEventListener("drop", e => upload(e.dataTransfer.files));
 document.addEventListener("paste", e => upload([...e.clipboardData.items].filter(i => i.kind === "file").map(i => i.getAsFile())));
 
-$("#q").oninput = e => { clearTimeout(deb); deb = setTimeout(() => { state.q = e.target.value; state.smart = ""; load(); toTop(); }, 250); };
+$("#q").oninput = e => { clearTimeout(deb); deb = setTimeout(() => {
+  if (e.target.value.trim() === state.q.trim()) return;  // chỉ thêm bớt dấu cách
+  state.q = e.target.value; state.smart = ""; load(); toTop(); }, 250); };
 $("#q").onkeydown = e => { if (e.key === "Enter" && matchMedia("(hover:none)").matches) e.target.blur(); };  // ẩn bàn phím điện thoại
 document.addEventListener("keydown", e => {
   if (e.key === "/" && !e.target.closest("input, dialog")) { e.preventDefault(); $("#q").focus(); }
@@ -640,7 +671,9 @@ const HINTS = ["cạn lời", "deadline", "hóng drama", "mèo buồn", "xin l�
 let hintAt = 0;
 setInterval(() => { if (!document.hidden && document.activeElement !== $("#q")) $("#q").placeholder = "Thử: " + HINTS[++hintAt % HINTS.length]; }, 3000);
 
-loadMe().then(() => { loadCats(); load(); });
+// Tải song song; chỗ nào cần biết vai trò người xem thì chờ ready
+const ready = loadMe().catch(() => {});
+loadCats(); load();
 </script>
 </body>
 </html>

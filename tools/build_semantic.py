@@ -21,6 +21,32 @@ MAX_ASCII_ID = 60000        # token không dấu xếp theo độ phổ biến; 
 MAX_TOKENS = 64
 
 
+def write_model(model) -> None:
+    """model.onnx chỉ chứa cấu trúc; trọng số nằm riêng ở weights.* để onnxruntime map thẳng từ đĩa thay vì chép vào RAM."""
+    import onnx
+    from onnx.external_data_helper import set_external_data
+    guess.DIR.mkdir(exist_ok=True)
+    for old in (*guess.DIR.glob("model.onnx*"), *guess.DIR.glob("weights.*")):
+        old.unlink()
+    parts = [bytearray()]
+    for t in model.graph.initializer:
+        raw = t.raw_data
+        if len(raw) < 1024:
+            continue
+        if len(parts[-1]) + len(raw) > PART:
+            parts.append(bytearray())
+        part = parts[-1]
+        part += bytes(-len(part) % (65536 if len(raw) >= 1 << 20 else 64))  # canh lề cho mmap
+        offset = len(part)
+        part += raw
+        set_external_data(t, f"weights.{len(parts) - 1}", offset=offset, length=len(raw))
+        t.ClearField("raw_data")
+        t.data_location = onnx.TensorProto.EXTERNAL
+    for n, part in enumerate(parts):
+        (guess.DIR / f"weights.{n}").write_bytes(part)
+    (guess.DIR / "model.onnx").write_bytes(model.SerializeToString())
+
+
 def trim(src: Path) -> None:
     import onnx
     from onnx import numpy_helper
@@ -33,14 +59,10 @@ def trim(src: Path) -> None:
             t.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(t)[keep], t.name))
         elif "rotary_emb" in t.name and list(t.dims) == [65536, 64]:
             t.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(t)[:MAX_TOKENS], t.name))
-    guess.DIR.mkdir(exist_ok=True)
-    for old in guess.DIR.glob("model.onnx.*"):
-        old.unlink()
-    data = model.SerializeToString()
-    for n, i in enumerate(range(0, len(data), PART)):
-        (guess.DIR / f"model.onnx.{n}").write_bytes(data[i:i + PART])
+    size = model.ByteSize()
+    write_model(model)
     (guess.DIR / "vocab.json").write_text(json.dumps([vocab[i] for i in keep], ensure_ascii=False, separators=(",", ":")), "utf-8")
-    print(f"Giữ {len(keep)}/{len(vocab)} token, model còn {len(data) / 1e6:.0f}MB")
+    print(f"Giữ {len(keep)}/{len(vocab)} token, model còn {size / 1e6:.0f}MB")
 
 
 def vectors() -> None:

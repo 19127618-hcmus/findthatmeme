@@ -1,13 +1,23 @@
 """Lưu ảnh: ổ đĩa (local) hoặc Supabase Storage (cloud)."""
 
-from pathlib import Path
+from __future__ import annotations
 
-import httpx
+from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import config
 
+if TYPE_CHECKING:
+    import httpx
+
 BUCKET = "memes"
-_http = httpx.Client(timeout=60, transport=httpx.HTTPTransport(retries=2))
+
+
+@lru_cache(maxsize=1)
+def _http() -> httpx.Client:
+    import httpx  # chỉ nạp khi đăng/xoá/tải ảnh, xem và tìm kiếm không cần
+    return httpx.Client(timeout=60, transport=httpx.HTTPTransport(retries=2))
 
 
 def _api(method: str, path: str, headers: dict | None = None, **kw) -> httpx.Response:
@@ -15,7 +25,7 @@ def _api(method: str, path: str, headers: dict | None = None, **kw) -> httpx.Res
     auth = {"apikey": key}
     if key.startswith("eyJ"):  # key service_role kiểu cũ là JWT; key sb_secret_ mới chỉ gửi qua apikey
         auth["Authorization"] = f"Bearer {key}"
-    r = _http.request(method, f"{config.SUPABASE_URL}/storage/v1/{path}", headers=auth | (headers or {}), **kw)
+    r = _http().request(method, f"{config.SUPABASE_URL}/storage/v1/{path}", headers=auth | (headers or {}), **kw)
     if r.status_code >= 400:
         raise RuntimeError(f"Supabase Storage lỗi {r.status_code}: {r.text[:200]}")
     return r
@@ -56,7 +66,7 @@ def local_path(filename: str, blob_url: str | None) -> Path:
     """Đường dẫn ảnh trên máy; chưa có thì tải từ cloud về (đồng thời là bản backup)."""
     p = config.UPLOAD_DIR / filename
     if not p.exists() and blob_url:
-        r = _http.get(blob_url, follow_redirects=True)
+        r = _http().get(blob_url, follow_redirects=True)
         r.raise_for_status()
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(r.content)

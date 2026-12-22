@@ -74,18 +74,25 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 - `original_name` (tên file gốc) thường chứa gợi ý nội dung – đọc nó khi gắn tag.
 
 ## Xếp hạng kết quả (`app/ranking.py`)
-- DB chỉ lọc ảnh có đủ các từ, thứ tự do `ranking.py` chấm, giống nhau ở SQLite và Postgres. Muốn chỉnh thì sửa các hằng số đầu file.
+- DB chỉ lọc thô ảnh có ít nhất một từ; lọc thật và thứ tự do `ranking.search` làm, giống nhau ở SQLite và Postgres.
+- Câu tìm được tách thành các ý (`semantic.Table.units`), bỏ từ đệm (`FILLER`): "con mèo đang ngủ" → mèo + ngủ.
+  Khớp chặt: đủ mọi ý, đúng dấu, các từ của một ý nằm liền nhau. Khớp lỏng (rải rác, sai dấu, mới gõ nửa từ) chỉ dùng khi quá ít ảnh khớp chặt (`FEW`).
+- Con vật (`SUBJECTS`) chỉ là điều kiện có/không, thứ tự do các ý còn lại quyết định.
+- **Sửa thuật toán hay bảng nghĩa thì chạy `.venv/bin/python -m tools.search_eval` trước và sau** (`-v` xem từng câu), điểm không được giảm.
+  Xoá ảnh có trong `JUDGED` thì sửa lại đáp án ở đó.
 - Điểm cao: trùng khít tag cảm xúc/tag thủ công, có trong tiêu đề, từ khóa đứng **đầu** `keywords_vi`, đúng dấu, các từ liền cụm.
   Điểm thấp: chỉ nhắc trong mô tả/`use_cases`, hoặc nằm trong từ ghép khác nghĩa ("buồn" trong "buồn ngủ", theo `meanings.py`).
 - Vì vậy khi gắn tag, thứ tự `keywords_vi` và từ trong `title`, `emotions` quyết định ảnh đứng ở đâu.
 
 ## Tìm nâng cao (`/api/memes?smart=1`)
-- Tìm thường chỉ khớp chữ. Bấm nút mới tìm theo nghĩa: thêm ảnh gần nghĩa (kèm `near`), xếp chung một bảng điểm với ảnh khớp chữ;
-  ảnh gần nghĩa đứng dưới ảnh có tag đúng chữ nhưng trên ảnh chỉ nhắc thoáng qua.
+- Tìm thường khớp chữ; ra dưới `FEW` ảnh thì tự thêm ảnh gần nghĩa theo bảng (kèm `near`), không chạy model. Bấm nút thì luôn thêm ảnh gần nghĩa,
+  từ lạ thì hỏi model. Chữ và nghĩa được chấm theo từng ý rồi gộp lại; ảnh gần nghĩa đứng dưới ảnh có tag đúng chữ nhưng trên ảnh chỉ nhắc thoáng qua.
 - Câu tìm và tag của ảnh đều được đổi ra nhóm nghĩa theo bảng `app/meanings.py`; không lưu gì trong DB nên `save`/sửa tag là có hiệu lực ngay.
   Câu tìm không có từ nào trong bảng thì model (gte-multilingual-base int8, đã cắt từ vựng) đoán nhóm, dưới `MIN_COS` thì bỏ.
 - Sau khi phân tích ảnh mới: `.venv/bin/python -m tools.build_semantic --missing` liệt kê cảm xúc/tag thủ công chưa có trong bảng.
   Thêm từ đáng thêm vào đúng nhóm rồi chạy `.venv/bin/python -m tools.build_semantic` để cập nhật `app/model/terms.npz`.
+- `app/model/model.onnx` chỉ có cấu trúc, trọng số nằm ở `weights.*` để onnxruntime map thẳng từ đĩa (nạp cả khối vào RAM tốn thêm ~250MB, đỉnh ~800MB).
+  Đừng gộp lại, đừng bật lại prepacking/arena trong `guess.py`.
 - Không import `guess` ở đầu `main.py`: tìm thường và khởi động không được phải nạp model (`semantic` chỉ là bảng chữ, import được).
 - Vercel giới hạn 500MB mỗi function, hiện dùng khoảng 365MB; file trong `app/model/` phải dưới 100MB mỗi file (GitHub).
 
@@ -133,6 +140,10 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Meme có nhiều cách hiểu phổ biến → đưa từ khóa cho cả các cách hiểu đó.
 
 ## Ghi chú
+- Tiết kiệm RAM và khởi động nguội: numpy, Pillow, `imghash`, httpx chỉ import bên trong hàm cần tới, không để ở đầu `main.py`/`db.py`/`storage.py`.
+- `GET /api/memes` chỉ trả các trường của thẻ ảnh (`db.card`); web cần thêm trường nào trên lưới thì thêm vào `CARD_COLUMNS` và `CARD_FIELDS`.
+  Thêm trường chấm điểm vào `ranking.WEIGHTS` thì phải có trong `SEARCH_COLUMNS`. Dữ liệu đầy đủ lấy ở `/api/memes/{id}`.
+- Trang chủ và logo được CDN của Vercel giữ sẵn, tự làm mới khi deploy. Không đặt cache kiểu đó cho `/api/*` (kết quả tuỳ người xem).
 - Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.
 - Tag thủ công của người dùng (`user_tags`) không bao giờ bị ghi đè khi `save`.
