@@ -124,7 +124,7 @@
   .badge { position:absolute; z-index:1; top:16px; left:16px; display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--float); color:var(--ink); pointer-events:none; }
   .badge .ic { width:12px; height:12px; } .badge.ok { color:var(--mint); } .badge.warn { color:var(--warn); }
   .empty { color:var(--ink-2); text-align:center; padding:64px 16px; }
-  #more { margin:8px auto 24px; }
+  #more { min-height:44px; margin:8px auto 24px; color:var(--ink-2); text-align:center; }
 
   /* Ô tìm kiếm nổi */
   .search { position:sticky; z-index:5; bottom:calc(16px + env(safe-area-inset-bottom)); width:min(520px,100%); margin:auto auto 0; display:flex; align-items:center; gap:10px; padding:6px 6px 6px 18px;
@@ -221,7 +221,7 @@
       <button class="catnav next" aria-label="Cuộn danh mục sang phải"><svg class="ic"><use href="#i-right"/></svg></button>
     </div>
     <div id="grid"></div>
-    <button id="more" class="btn pill" style="display:none" onclick="load(true)">Xem thêm</button>
+    <div id="more" role="status" hidden></div>
     <div class="search" role="search">
       <svg class="ic"><use href="#i-search"/></svg>
       <input id="q" type="search" aria-label="Tìm meme" placeholder="Thử: cạn lời" autocomplete="off" enterkeyhint="search">
@@ -399,22 +399,36 @@ const toTop = () => { if (scrollY > 200) scrollTo(0, 0); };
 // Đổi câu tìm = quay về tìm theo từ khóa; bấm "Tìm nâng cao" mới tìm theo nghĩa (server phải chạy model)
 function setQuery(q, smart = "") { clearTimeout(deb); state.q = q; state.smart = smart; $("#q").value = q; load(); toTop(); }
 
+// Vạch #more nằm dưới lưới: sắp cuộn tới (còn cách khoảng 1200px) thì tải trang kế tiếp.
+// observe() luôn báo ngay một lần, nên trang vừa tải còn ngắn hơn màn hình thì tự tải tiếp
+let hasMore = false;
+const moreWatch = new IntersectionObserver(([e]) => { if (hasMore && e.isIntersecting) load(true); }, { rootMargin: "0px 0px 1200px" });
+function setMore(on, html = "") {
+  hasMore = on;
+  moreWatch.disconnect();
+  $("#more").innerHTML = html; $("#more").hidden = !on && !html;
+  if (on) moreWatch.observe($("#more"));
+}
+
 async function load(more = false) {
   loadCtl?.abort();  // bỏ lượt tìm cũ còn dở
   const ctl = loadCtl = new AbortController();
   if (!more) shown = 0;
+  setMore(false, more ? "Đang tải thêm…" : "");
   $("#smart").disabled = !state.q.trim();
   $("#smart").classList.toggle("on", !!state.smart);
-  if (state.smart && !more) { gridItems = []; $("#more").style.display = "none"; $("#grid").innerHTML = `<div class="empty">Đang tìm theo nghĩa của “${esc(state.q)}”…</div>`; }
+  if (state.smart && !more) { gridItems = []; $("#grid").innerHTML = `<div class="empty">Đang tìm theo nghĩa của “${esc(state.q)}”…</div>`; }
   // Bỏ tham số rỗng khỏi URL
   const p = new URLSearchParams(Object.entries({ ...state, limit: PAGE, offset: shown }).filter(([, v]) => v !== ""));
   let res, memes;
   try {
     res = await fetch("/api/memes?" + p, { signal: ctl.signal });
+    if (more && !res.ok) throw new Error(res.status);
     memes = res.ok ? await res.json() : [];
   } catch (e) {
     if (ctl.signal.aborted) return;
-    toast("Mất kết nối, thử lại sau");
+    if (!more) toast("Mất kết nối, thử lại sau");
+    setMore(false, `Không tải được. <button class="btn" onclick="load(${more})">Thử lại</button>`);
     if (!gridItems.length) $("#grid").innerHTML = `<div class="empty">Không tải được danh sách meme.</div>`;
     return;
   }
@@ -426,10 +440,10 @@ async function load(more = false) {
   else { gridItems = []; $("#grid").innerHTML = `<div class="empty">Không có meme nào${state.q ? ` ${state.smart ? "gần nghĩa với" : "khớp"} “${esc(state.q)}”` : ""}.${
     state.q.trim() && !state.smart ? ` <p><button class="btn primary" onclick="$('#smart').click()">${ic("spark")}Thử tìm theo nghĩa</button></p>` : ""}</div>`; }
   shown += memes.length;
-  $("#more").style.display = memes.length === PAGE ? "flex" : "none";
+  setMore(memes.length === PAGE);
 }
 
-// ---------- Lưới masonry: mỗi ảnh vào cột đang thấp nhất, "Xem thêm" chỉ nối thêm, không xếp lại ảnh cũ ----------
+// ---------- Lưới masonry: mỗi ảnh vào cột đang thấp nhất, cuộn xuống chỉ nối thêm, không xếp lại ảnh cũ ----------
 const COL_MIN = 240, COL_MAX = 4, GAP = 12;
 let gridItems = [], colHeights = [], colCount = 0;
 
