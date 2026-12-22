@@ -55,9 +55,11 @@ def verify_password(password: str, stored: str) -> bool:
 def validate(username: str, password: str) -> str | None:
     if not USERNAME_RE.match(username or ""):
         return "Tên đăng nhập 3-32 ký tự, chỉ gồm chữ không dấu, số, dấu _ hoặc ."
-    if len(password or "") < 8:
-        return "Mật khẩu tối thiểu 8 ký tự"
-    return None
+    return validate_password(password)
+
+
+def validate_password(password: str) -> str | None:
+    return "Mật khẩu tối thiểu 8 ký tự" if len(password or "") < 8 else None
 
 
 def create_user(conn, username: str, password: str, role: str = "user") -> int:
@@ -84,6 +86,12 @@ def create_session(conn, user_id: int) -> str:
 def delete_session(conn, token: str) -> None:
     conn.execute("DELETE FROM sessions WHERE token_hash=?", (_token_hash(token),))
     conn.commit()
+
+
+def change_password(conn, user_id: int, password: str, keep_token: str) -> None:
+    """Đổi mật khẩu và đăng xuất mọi thiết bị khác, chỉ giữ phiên đang dùng."""
+    conn.batch([("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user_id)),
+                ("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (user_id, _token_hash(keep_token)))])
 
 
 def user_from_token(conn, token: str | None) -> dict | None:

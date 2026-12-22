@@ -77,7 +77,11 @@
   .nav span { margin-left:6px; font-size:12px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
   .nav:hover { color:var(--ink); background:var(--pill); } .nav.on { color:var(--ink); background:var(--pill-h); }
   #userbox { min-width:0; display:flex; align-items:center; gap:8px; }
-  .who { min-width:0; padding-left:4px; font-size:13px; font-weight:600; line-height:1.3; } .who b { display:block; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #meBtn { min-width:0; padding-block:3px; border-radius:999px; text-align:left; }
+  #meMenu { position:fixed; inset:auto; margin:0; min-width:190px; max-width:calc(100vw - 28px); padding:6px; border:1px solid var(--line); border-radius:16px; background:var(--float); color:var(--ink); box-shadow:0 14px 40px -12px var(--shadow); }
+  #meMenu .item { display:flex; align-items:center; gap:10px; width:100%; min-height:42px; padding:0 12px; border-radius:11px; font-size:14px; font-weight:500; text-align:left; } #meMenu .item:hover { background:var(--pill-h); }
+  .mename { display:none; padding:8px 12px; font-size:14px; } .mename b { display:block; overflow:hidden; text-overflow:ellipsis; } .mename small { color:var(--ink-3); }
+  .who { min-width:0; font-size:13px; font-weight:600; line-height:1.3; } .who b { display:block; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .who small { font-weight:500; color:var(--ink-3); }
   [data-theme="dark"] .moon, :root:not([data-theme="dark"]) .sun { display:none; }
 
@@ -173,7 +177,7 @@
     .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .shot img { max-height:50dvh; } .info { padding:12px 8px; }
     .duprow { grid-template-columns:1fr 1fr; } .duprow img { height:150px; } .dupinfo { grid-column:1 / -1; }
     dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; } dialog.narrow { max-width:none; }
-    .brand small, .who, #uploadBtn span { display:none; } #uploadBtn { width:38px; padding:0; }
+    .brand small, .who, #uploadBtn span { display:none; } #uploadBtn, #meBtn { width:38px; padding:0; } .mename { display:block; }
     #smart { width:42px; padding:0; } #smart span { display:none; }
   }
   @media (prefers-reduced-motion:reduce) { *, *::before, *::after, ::backdrop { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
@@ -192,6 +196,8 @@
   <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H10M15 8l4 4-4 4M19 12H10"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="16" r="4"/><path d="M11 13l8.5-8.5M16 8l3 3"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></symbol>
 </svg>
@@ -245,8 +251,12 @@ async function loadMe() {
   const r = await (await fetch("/api/auth/me")).json();
   me = r.id ? r : null;
   $("#userbox").innerHTML = me
-    ? `<div class="who"><b title="${esc(me.username)}">${esc(me.username)}</b><small>${isAdmin() ? "Admin" : "Thành viên"}</small></div>
-       <button class="btn round" id="logoutBtn" aria-label="Đăng xuất" title="Đăng xuất">${ic("out")}</button>`
+    ? `<button class="btn" id="meBtn" popovertarget="meMenu" aria-label="Tài khoản ${esc(me.username)}">${ic("user")}
+         <span class="who"><b>${esc(me.username)}</b><small>${isAdmin() ? "Admin" : "Thành viên"}</small></span></button>
+       <div id="meMenu" popover>
+         <div class="mename"><b>${esc(me.username)}</b><small>${isAdmin() ? "Admin" : "Thành viên"}</small></div>
+         <button class="item" id="passBtn">${ic("key")}Đổi mật khẩu</button>
+         <button class="item" id="logoutBtn">${ic("out")}Đăng xuất</button></div>`
     : `<button class="btn primary" id="loginBtn">Đăng nhập</button>`;
   $("#uploadBtn").style.display = me ? "" : "none";
   $("#drop").style.display = me ? "" : "none";
@@ -256,6 +266,14 @@ async function loadMe() {
   if (!isAdmin()) state.review = "";
   if (!me) state.mine = "";
   $("#loginBtn") && ($("#loginBtn").onclick = () => showLogin());
+  if (me) {
+    const menu = $("#meMenu");
+    menu.addEventListener("beforetoggle", e => {  // popover nằm ở lớp trên cùng nên tự canh theo nút
+      const b = $("#meBtn").getBoundingClientRect();
+      if (e.newState === "open") { menu.style.top = b.bottom + 6 + "px"; menu.style.right = document.documentElement.clientWidth - b.right + "px"; }
+    });
+    $("#passBtn").onclick = () => { menu.hidePopover(); showPassword(); };
+  }
   $("#logoutBtn") && ($("#logoutBtn").onclick = async () => { await fetch("/api/auth/logout", { method: "POST" }); await loadMe(); loadCats(); load(); toast("Đã đăng xuất"); });
 }
 
@@ -282,6 +300,39 @@ function showLogin(mode = "login") {
     const j = await res.json();
     if (!res.ok) { $("#authErr").textContent = j.detail || "Lỗi"; return; }
     d.close(); await loadMe(); loadCats(); load(); toast(`Xin chào ${j.username}!`);
+  };
+}
+
+function showPassword() {
+  const d = $("#dlg");
+  d.className = "narrow";
+  d.innerHTML = `<form id="authForm" class="pad">
+    <div class="dhead" style="margin-bottom:14px"><h2>Đổi mật khẩu</h2>
+      <button class="btn round" type="button" id="close" aria-label="Đóng">${ic("x")}</button></div>
+    <input class="vh" name="username" autocomplete="username" value="${esc(me.username)}" readonly tabindex="-1" aria-hidden="true">
+    <label class="field">Mật khẩu hiện tại<input name="old" type="password" autocomplete="current-password" required autofocus class="inp"></label>
+    <label class="field">Mật khẩu mới (tối thiểu 8 ký tự)<input name="new" type="password" autocomplete="new-password" minlength="8" required class="inp"></label>
+    <label class="field">Nhập lại mật khẩu mới<input name="again" type="password" autocomplete="new-password" required class="inp"></label>
+    <div id="authErr" class="danger" role="alert"></div>
+    <button class="btn primary" type="submit">Đổi mật khẩu</button>
+    <div class="muted" style="margin-top:14px;text-align:center">Các thiết bị khác sẽ bị đăng xuất.</div></form>`;
+  d.showModal();
+  $("#close").onclick = () => d.close();
+  $("#authForm").onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target), err = $("#authErr"), btn = e.target.querySelector(".primary");
+    err.textContent = "";
+    if (f.get("new") !== f.get("again")) { err.textContent = "Hai lần nhập mật khẩu mới không khớp"; return; }
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/auth/password", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ old_password: f.get("old"), new_password: f.get("new") }) });
+      const j = await res.json();
+      if (res.status === 401) { await loadMe(); showLogin(); toast("Phiên đã hết hạn, đăng nhập lại"); return; }
+      if (!res.ok) { err.textContent = j.detail || "Lỗi"; return; }
+      d.close(); toast("Đã đổi mật khẩu");
+    } catch { err.textContent = "Mất kết nối, thử lại sau"; }
+    finally { btn.disabled = false; }
   };
 }
 

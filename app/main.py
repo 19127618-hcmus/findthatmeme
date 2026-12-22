@@ -114,6 +114,31 @@ def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+class PasswordChange(BaseModel):
+    old_password: str
+    new_password: str
+
+
+@app.post("/api/auth/password")
+def change_password(body: PasswordChange, request: Request, user=Depends(require_user)):
+    err = auth.validate_password(body.new_password)
+    if err:
+        raise HTTPException(400, err)
+    if body.new_password == body.old_password:
+        raise HTTPException(400, "Mật khẩu mới phải khác mật khẩu hiện tại")
+    key = f"password:{user['id']}"
+    with lock:
+        if auth.login_blocked(conn, key):
+            raise HTTPException(429, "Sai quá nhiều lần, thử lại sau 15 phút")
+        row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not row or not auth.verify_password(body.old_password, row["password_hash"]):
+            auth.login_failed(conn, key)
+            raise HTTPException(400, "Mật khẩu hiện tại không đúng")  # không dùng 401: phiên vẫn còn hiệu lực
+        auth.login_ok(conn, key)
+        auth.change_password(conn, user["id"], body.new_password, request.cookies[auth.COOKIE])
+    return {"ok": True}
+
+
 @app.get("/api/auth/me")
 def me(user=Depends(current_user)):
     return user or {}
