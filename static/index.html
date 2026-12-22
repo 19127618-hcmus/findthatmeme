@@ -48,7 +48,7 @@
   html { background:var(--bg); -webkit-text-size-adjust:100%; }
   body { margin:0; background:var(--bg); color:var(--ink); font:400 14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
          letter-spacing:-.01em; -webkit-font-smoothing:antialiased; }
-  button, input { font:inherit; letter-spacing:inherit; color:inherit; }
+  button, input, select, textarea { font:inherit; letter-spacing:inherit; color:inherit; }
   button { cursor:pointer; border:0; background:none; }
   button:disabled { opacity:.45; cursor:default; }
   :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
@@ -151,6 +151,8 @@
   .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
   .inp { width:100%; height:44px; padding:0 14px; margin-bottom:10px; border-radius:12px; border:1px solid var(--line); background:var(--tile); font-size:16px; } .inp::placeholder { color:var(--ink-3); opacity:1; }
   .field { display:block; font-size:13px; font-weight:500; } .field .inp { margin-top:5px; font-weight:400; }
+  textarea.inp { height:auto; padding:10px 14px; line-height:1.5; resize:vertical; field-sizing:content; max-height:40dvh; }
+  .check { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; } .check input { width:18px; height:18px; margin:0; accent-color:var(--accent); }
   #authErr { min-height:20px; font-size:13px; } #authForm .primary { width:100%; min-height:44px; } .link { color:var(--ink); font-weight:600; }
   .duprow { display:grid; grid-template-columns:1fr 1fr 1.1fr; gap:12px; align-items:center; margin-top:10px; padding:10px; border-radius:18px; background:var(--tile); }
   .duprow figure { margin:0; min-width:0; } .duprow img { display:block; width:100%; height:200px; object-fit:contain; background:var(--tile); border-radius:12px; }
@@ -475,6 +477,7 @@ async function openDetail(id) {
   const statusLine = !m.approved
     ? `<span class="warn">Chờ admin duyệt${m.uploader ? ` · đăng bởi ${esc(m.uploader)}` : ""}</span>`
     : !admin ? "" : m.status !== "done" ? "Chưa phân tích, khách chưa thấy ảnh này"
+    : !m.verified ? "Nhãn do admin nhập tay"
     : `<span class="ok">Claude đã phân tích${m.verified_at ? ` (${esc(m.verified_at)} UTC)` : ""}</span>`;
   d.className = "";
   d.innerHTML = `<div class="detail">
@@ -500,7 +503,7 @@ async function openDetail(id) {
       <div class="actions">
         ${admin && !m.approved ? `<button class="btn primary" id="approve">${ic("check")}Duyệt</button>
                                   <button class="btn danger" id="del">Từ chối</button>` : ""}
-        ${admin ? `<button class="btn" id="saveTags">Lưu tag</button><button class="btn" id="reAn">Yêu cầu phân tích lại</button>` : ""}
+        ${admin ? `<button class="btn" id="saveTags">Lưu tag</button><button class="btn" id="editLabels">Sửa nhãn</button><button class="btn" id="reAn">Yêu cầu phân tích lại</button>` : ""}
         ${admin && m.approved ? `<button class="btn danger" id="del">Xoá</button>` : ""}
         ${ownPending && !admin ? `<button class="btn danger" id="del">Rút lại ảnh</button>` : ""}
       </div>
@@ -516,11 +519,52 @@ async function openDetail(id) {
     await api(`/api/memes/${id}/tags`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_tags }) });
     toast("Đã lưu tag"); load();
   };
+  if ($("#editLabels")) $("#editLabels").onclick = () => editLabels(m);
   if ($("#reAn")) $("#reAn").onclick = async () => { await api(`/api/memes/${id}/reanalyze`, { method: "POST" }); toast("Đã đưa về hàng chờ phân tích"); d.close(); refresh(); };
   if ($("#del")) $("#del").onclick = async () => {
     const b = $("#del");
     if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Bấm lần nữa để xác nhận"; return; }
     await api(`/api/memes/${id}`, { method: "DELETE" }); toast(m.approved ? "Đã xoá" : "Đã từ chối và xoá ảnh"); d.close(); refresh();
+  };
+}
+// Admin sửa tay mọi nhãn: thay cột thông tin trong hộp thoại bằng form
+function editLabels(m) {
+  const area = (name, label, value, rows = 2) =>
+    `<label class="field">${label}<textarea name="${name}" rows="${rows}" class="inp">\n${esc(value)}</textarea></label>`;
+  const list = (name, label) => area(name, `${label} (cách nhau bởi dấu phẩy)`, m[name].join(", "));
+  $("#dlg .info").innerHTML = `<form id="labelForm">
+    <div class="dhead" style="margin-bottom:12px"><h2>Sửa nhãn</h2>
+      <button class="btn round" type="button" id="close" aria-label="Đóng">${ic("x")}</button></div>
+    ${m.status !== "done" ? `<p class="muted">Lưu xong, ảnh này được coi là đã phân tích${m.approved ? " và hiện công khai" : ""}.</p>` : ""}
+    <label class="field">Tiêu đề<input name="title" required class="inp" value="${esc(m.title)}"></label>
+    ${area("description", "Mô tả", m.description, 3)}
+    <label class="field">Phân loại<select name="category" class="inp">${categories.map(c =>
+      `<option${c === (m.category || "khác") ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+    ${list("emotions", "Cảm xúc")}
+    ${list("keywords_vi", "Từ khóa tiếng Việt, quan trọng nhất đứng đầu")}
+    ${list("keywords_en", "Từ khóa tiếng Anh")}
+    ${list("characters", "Nhân vật")}
+    <label class="field">Template<input name="template" class="inp" value="${esc(m.template)}"></label>
+    ${area("ocr_text", "Chữ trên ảnh (OCR)", m.ocr_text)}
+    ${area("use_cases", "Dùng khi (mỗi dòng một tình huống)", m.use_cases.join("\n"), 3)}
+    <label class="check"><input type="checkbox" name="nsfw"${m.nsfw ? " checked" : ""}>NSFW</label>
+    <div class="actions"><button class="btn primary" type="submit">Lưu nhãn</button><button class="btn" type="button" id="cancelEdit">Huỷ</button></div>
+  </form>`;
+  $("#dlg").scrollTop = 0;
+  $("#close").onclick = () => $("#dlg").close();
+  $("#cancelEdit").onclick = () => openDetail(m.id);
+  $("#labelForm").onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target), btn = e.submitter ?? e.target.querySelector("[type=submit]");
+    const body = { nsfw: f.has("nsfw") };
+    for (const k of ["title", "description", "category", "template", "ocr_text"]) body[k] = f.get(k);
+    for (const k of ["emotions", "keywords_vi", "keywords_en", "characters"]) body[k] = f.get(k).split(/[,\n]/);
+    body.use_cases = f.get("use_cases").split("\n");
+    btn.disabled = true;
+    try {
+      await api(`/api/memes/${m.id}/labels`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch { btn.disabled = false; return; }
+    toast("Đã lưu nhãn"); load(); loadCats(); openDetail(m.id);
   };
 }
 // Đóng hộp thoại thì bỏ nội dung để trình duyệt giải phóng ảnh gốc và ảnh xem trước (blob)
@@ -529,10 +573,10 @@ $("#dlg").addEventListener("close", e => {
   e.target.querySelectorAll('img[src^="blob:"]').forEach(i => URL.revokeObjectURL(i.src));
   e.target.innerHTML = "";
 });
-$("#dlg").addEventListener("click", e => { if (e.target.id === "dlg") e.target.close(); });
+$("#dlg").addEventListener("click", e => { if (e.target.id === "dlg" && !$("#labelForm")) e.target.close(); });  // đang sửa nhãn thì bấm nhầm ra ngoài không mất chữ
 
-let maxBytes = 20 * 1048576;
-fetch("/api/config").then(r => r.json()).then(c => maxBytes = c.max_bytes);
+let maxBytes = 20 * 1048576, categories = [];
+fetch("/api/config").then(r => r.json()).then(c => { maxBytes = c.max_bytes; categories = c.categories; });
 
 // Ảnh tĩnh quá giới hạn thì nén thành JPEG ngay trên trình duyệt. GIF giữ nguyên vì nén sẽ mất chuyển động.
 async function shrink(file) {

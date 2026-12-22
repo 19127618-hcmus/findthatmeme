@@ -316,13 +316,13 @@ def reindex(conn, meme_id: int) -> None:
     conn.batch([("DELETE FROM memes_fts WHERE rowid=?", (meme_id,)), fts_insert(conn, row)])
 
 
-def save_analysis(conn, meme_id: int, r: dict) -> None:
-    """Lưu dữ liệu phân tích do Claude viết."""
+def save_analysis(conn, meme_id: int, r: dict, by_claude: bool = True) -> None:
+    """Lưu dữ liệu phân tích do Claude viết, hoặc nhãn admin sửa tay (by_claude=False: giữ nguyên dấu "Claude đã kiểm tra")."""
+    verified = ", verified=1, verified_at=datetime('now')" if by_claude else ""
     conn.execute(
-        """UPDATE memes SET status='done', error=NULL, title=?, description=?, ocr_text=?,
+        f"""UPDATE memes SET status='done', error=NULL, title=?, description=?, ocr_text=?,
            template=?, category=?, language=?, nsfw=?, characters=?, emotions=?,
-           keywords_vi=?, keywords_en=?, use_cases=?, verified=1,
-           verified_at=datetime('now') WHERE id=?""",
+           keywords_vi=?, keywords_en=?, use_cases=?{verified} WHERE id=?""",
         (
             r["title"], r["description"], r["ocr_text"], r["template"], r["category"],
             r["language"], int(r["nsfw"]), json.dumps(r["characters"], ensure_ascii=False),
