@@ -2,14 +2,13 @@
 
 - Khách (chưa đăng nhập): xem, tìm kiếm, copy ảnh.
 - user: + đăng ảnh (ảnh chờ admin duyệt mới hiện công khai), xoá ảnh chờ duyệt của chính mình.
-- admin: + duyệt/từ chối, sửa tag, phân tích lại, xoá bất kỳ ảnh nào.
+- admin: + duyệt/từ chối, sửa tag, yêu cầu gắn tag lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào.
 """
 
 import hashlib
 import hmac
 import re
 import secrets
-import sqlite3
 import time
 
 SESSION_DAYS = 30
@@ -28,19 +27,14 @@ CREATE TABLE IF NOT EXISTS sessions (
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS login_fails (          -- lưu trong DB vì trên Vercel mỗi request có thể vào máy chủ khác nhau
+    key TEXT NOT NULL,
+    at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS login_fails_key ON login_fails(key, at);
 """
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.]{3,32}$")
-
-
-def init(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    cols = {r["name"] for r in conn.execute("PRAGMA table_info(memes)")}
-    if "approved" not in cols:
-        # Ảnh có sẵn coi như đã duyệt; ảnh user đăng sau này chèn approved=0
-        conn.execute("ALTER TABLE memes ADD COLUMN approved INTEGER NOT NULL DEFAULT 1")
-        conn.execute("ALTER TABLE memes ADD COLUMN uploaded_by INTEGER REFERENCES users(id)")
-    conn.commit()
 
 
 def hash_password(password: str) -> str:
@@ -66,7 +60,7 @@ def validate(username: str, password: str) -> str | None:
     return None
 
 
-def create_user(conn: sqlite3.Connection, username: str, password: str, role: str = "user") -> int:
+def create_user(conn, username: str, password: str, role: str = "user") -> int:
     cur = conn.execute("INSERT INTO users(username, password_hash, role) VALUES (?,?,?)",
                        (username, hash_password(password), role))
     conn.commit()
@@ -77,7 +71,7 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(conn: sqlite3.Connection, user_id: int) -> str:
+def create_session(conn, user_id: int) -> str:
     token = secrets.token_urlsafe(32)
     conn.execute("DELETE FROM sessions WHERE expires_at < ?", (int(time.time()),))
     conn.execute("INSERT INTO sessions VALUES (?,?,?)",
@@ -86,12 +80,12 @@ def create_session(conn: sqlite3.Connection, user_id: int) -> str:
     return token
 
 
-def delete_session(conn: sqlite3.Connection, token: str) -> None:
+def delete_session(conn, token: str) -> None:
     conn.execute("DELETE FROM sessions WHERE token_hash=?", (_token_hash(token),))
     conn.commit()
 
 
-def user_from_token(conn: sqlite3.Connection, token: str | None) -> dict | None:
+def user_from_token(conn, token: str | None) -> dict | None:
     if not token:
         return None
     row = conn.execute(
@@ -100,19 +94,22 @@ def user_from_token(conn: sqlite3.Connection, token: str | None) -> dict | None:
     return dict(row) if row else None
 
 
-class LoginLimiter:
-    """Chống dò mật khẩu: tối đa 10 lần sai / 15 phút cho mỗi IP + username."""
+# Chống dò mật khẩu: tối đa 10 lần sai / 15 phút cho mỗi IP + username
+MAX_FAILS, FAIL_WINDOW = 10, 900
 
-    def __init__(self, max_fail: int = 10, window: int = 900):
-        self.max_fail, self.window, self.fails = max_fail, window, {}
 
-    def blocked(self, key: str) -> bool:
-        now = time.time()
-        self.fails[key] = [t for t in self.fails.get(key, []) if now - t < self.window]
-        return len(self.fails[key]) >= self.max_fail
+def login_blocked(conn, key: str) -> bool:
+    n = conn.execute("SELECT COUNT(*) n FROM login_fails WHERE key=? AND at > ?",
+                     (key, int(time.time()) - FAIL_WINDOW)).fetchone()["n"]
+    return n >= MAX_FAILS
 
-    def fail(self, key: str) -> None:
-        self.fails.setdefault(key, []).append(time.time())
 
-    def reset(self, key: str) -> None:
-        self.fails.pop(key, None)
+def login_failed(conn, key: str) -> None:
+    now = int(time.time())
+    conn.batch([("DELETE FROM login_fails WHERE at < ?", (now - FAIL_WINDOW,)),
+                ("INSERT INTO login_fails VALUES (?,?)", (key, now))])
+
+
+def login_ok(conn, key: str) -> None:
+    conn.execute("DELETE FROM login_fails WHERE key=?", (key,))
+    conn.commit()

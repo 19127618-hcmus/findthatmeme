@@ -1,31 +1,23 @@
 import json
-import os
+import sqlite3
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from PIL.Image import DecompressionBombError
 from pydantic import BaseModel
 
-from . import auth, db, imghash, tagger
+from . import auth, config, db, imghash
 
-ROOT = Path(__file__).resolve().parent.parent
-UPLOAD_DIR = ROOT / "data" / "uploads"
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-ALLOWED = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
-MAX_BYTES = 20 * 1024 * 1024
 MAX_FILES_PER_UPLOAD = 30
-tagger._load_env()  # nạp .env ngay khi khởi động (ALLOW_REGISTER...)
-ALLOW_REGISTER = os.environ.get("ALLOW_REGISTER", "1") != "0"
 
-app = FastAPI(title="Meme Library")
+app = FastAPI(title="FindThatMeme")
 conn = db.connect()
-auth.init(conn)
-lock = threading.Lock()  # một connection SQLite dùng chung giữa các thread
-pool = ThreadPoolExecutor(max_workers=4)
-limiter = auth.LoginLimiter()
+# SQLite: một connection dùng chung giữa các thread nên phải khoá. Turso: mỗi câu lệnh là một request HTTP độc lập.
+lock = nullcontext() if config.CLOUD else threading.Lock()
 
 
 # ---------- Phân quyền ----------
@@ -77,12 +69,12 @@ class Credentials(BaseModel):
 
 def _set_cookie(request: Request, response: Response, token: str) -> None:
     response.set_cookie(auth.COOKIE, token, max_age=auth.SESSION_DAYS * 86400, httponly=True,
-                        samesite="lax", secure=request.url.scheme == "https")
+                        samesite="lax", secure=config.ON_VERCEL or request.url.scheme == "https")
 
 
 @app.post("/api/auth/register")
 def register(body: Credentials, request: Request, response: Response):
-    if not ALLOW_REGISTER:
+    if not config.ALLOW_REGISTER:
         raise HTTPException(403, "Đang tạm đóng đăng ký")
     err = auth.validate(body.username, body.password)
     if err:
@@ -97,15 +89,17 @@ def register(body: Credentials, request: Request, response: Response):
 
 @app.post("/api/auth/login")
 def login(body: Credentials, request: Request, response: Response):
-    key = f"{request.client.host if request.client else '?'}:{body.username.lower()}"
-    if limiter.blocked(key):
-        raise HTTPException(429, "Sai quá nhiều lần, thử lại sau 15 phút")
+    # Vercel tự ghi đè x-forwarded-for bằng IP thật nên tin được; chạy local thì không dùng header này
+    ip = request.headers.get("x-forwarded-for") if config.ON_VERCEL else request.client and request.client.host
+    key = f"{ip or '?'}:{body.username.lower()}"
     with lock:
+        if auth.login_blocked(conn, key):
+            raise HTTPException(429, "Sai quá nhiều lần, thử lại sau 15 phút")
         row = conn.execute("SELECT * FROM users WHERE username = ?", (body.username,)).fetchone()
         if not row or not auth.verify_password(body.password, row["password_hash"]):
-            limiter.fail(key)
+            auth.login_failed(conn, key)
             raise HTTPException(401, "Sai tên đăng nhập hoặc mật khẩu")
-        limiter.reset(key)
+        auth.login_ok(conn, key)
         _set_cookie(request, response, auth.create_session(conn, row["id"]))
     return {"id": row["id"], "username": row["username"], "role": row["role"]}
 
@@ -125,93 +119,61 @@ def me(user=Depends(current_user)):
     return user or {}
 
 
-# ---------- Gắn tag tự động ----------
-
-def run_tagging(meme_id: int) -> None:
-    with lock:
-        row = conn.execute("SELECT filename FROM memes WHERE id=?", (meme_id,)).fetchone()
-    if not row:
-        return
-    try:
-        result = tagger.analyze(str(UPLOAD_DIR / row["filename"]))
-        with lock:
-            if conn.execute("SELECT 1 FROM memes WHERE id=?", (meme_id,)).fetchone():  # có thể đã bị từ chối
-                db.save_analysis(conn, meme_id, result)
-    except Exception as e:  # lưu lỗi để admin bấm "phân tích lại"
-        with lock:
-            conn.execute("UPDATE memes SET status='error', error=? WHERE id=?", (str(e), meme_id))
-            conn.commit()
-
-
-@app.on_event("startup")
-def resume_pending() -> None:
-    with lock:
-        db.backfill_hashes(conn, UPLOAD_DIR)
-        db.backfill_sizes(conn, UPLOAD_DIR)
-    for r in conn.execute("SELECT id FROM memes WHERE status='pending'").fetchall():
-        pool.submit(run_tagging, r["id"])
+@app.get("/api/config")
+def public_config():
+    return {"max_bytes": config.MAX_BYTES, "allow_register": config.ALLOW_REGISTER}
 
 
 # ---------- Đăng ảnh ----------
 
 @app.post("/api/memes")
-async def upload(files: list[UploadFile], force: bool = Form(False), user=Depends(require_user)):
-    """force=True: người dùng đã xác nhận ảnh "nghi trùng" không phải trùng. Trùng y hệt thì luôn chặn.
-    Ảnh của admin hiện công khai ngay; ảnh của user chờ admin duyệt."""
+def upload(files: list[UploadFile], force: bool = Form(False), user=Depends(require_user)):
+    """force=True: người dùng đã xác nhận ảnh "nghi trùng" không phải trùng (vẫn ghi vào sổ trùng để admin xem lại).
+    Trùng y hệt thì luôn chặn. Ảnh mới ở trạng thái "review" cho đến khi Claude phân tích ở máy local."""
     if len(files) > MAX_FILES_PER_UPLOAD:
         raise HTTPException(400, f"Tối đa {MAX_FILES_PER_UPLOAD} ảnh mỗi lần")
     approved = 1 if user["role"] == "admin" else 0
-    out = []
-    for f in files:
-        ext = Path(f.filename or "").suffix.lower()
-        if ext not in ALLOWED:
-            out.append({"name": f.filename, "error": "Định dạng không hỗ trợ"})
-            continue
-        data = await f.read()
-        if len(data) > MAX_BYTES:
-            out.append({"name": f.filename, "error": "File quá lớn (>20MB)"})
-            continue
-        with lock:
+    return [_upload_one(f, force, approved, user) for f in files]
+
+
+def _brief(meme_id: int) -> dict:
+    """Thông tin tối thiểu về ảnh trùng (có thể là ảnh chưa duyệt của người khác)."""
+    r = db.row_to_dict(conn.execute("SELECT * FROM memes WHERE id=?", (meme_id,)).fetchone())
+    return {"id": r["id"], "url": r["url"], "approved": r["approved"],
+            "title": r["title"] if r["approved"] else "(ảnh đang chờ duyệt)"}
+
+
+def _upload_one(f: UploadFile, force: bool, approved: int, user: dict) -> dict:
+    ext = Path(f.filename or "").suffix.lower()
+    if ext not in config.ALLOWED:
+        return {"name": f.filename, "error": "Định dạng không hỗ trợ"}
+    data = f.file.read()
+    if len(data) > config.MAX_BYTES:
+        return {"name": f.filename, "error": f"File quá lớn (>{config.MAX_BYTES // 1024 // 1024}MB)"}
+    with lock:
+        try:
+            dup = db.find_duplicates(conn, data)
+        except (OSError, ValueError, SyntaxError, DecompressionBombError):  # Pillow không đọc được ảnh
+            return {"name": f.filename, "error": "File ảnh bị hỏng hoặc không đọc được"}
+        if not dup["exact"] and dup["similar"] and not force:
+            return {"name": f.filename, "duplicate": "similar", "matches": [
+                {"distance": d, "level": imghash.level(d), "meme": _brief(i)} for i, d in dup["similar"]]}
+        if not dup["exact"]:
             try:
-                dup = db.find_duplicates(conn, data)
-            except Exception:
-                out.append({"name": f.filename, "error": "File ảnh bị hỏng hoặc không đọc được"})
-                continue
-
-            def brief(i):  # chỉ trả thông tin tối thiểu về ảnh trùng (có thể là ảnh chưa duyệt của người khác)
-                r = conn.execute("SELECT id, filename, title, approved FROM memes WHERE id=?", (i,)).fetchone()
-                return {"id": r["id"], "filename": r["filename"],
-                        "title": r["title"] if r["approved"] else "(ảnh đang chờ duyệt)", "approved": bool(r["approved"])}
-
-            if dup["exact"]:
-                out.append({"name": f.filename, "duplicate": "exact", "matches": [{"distance": 0, "meme": brief(dup["exact"])}]})
-                continue
-            if dup["similar"] and not force:
-                out.append({"name": f.filename, "duplicate": "similar", "matches": [
-                    {"distance": d, "level": "trùng" if d <= imghash.DUP_MAX else "nghi trùng", "meme": brief(i)}
-                    for i, d in dup["similar"]]})
-                continue
-            filename = f"{dup['sha256'][:16]}{ext}"
-            (UPLOAD_DIR / filename).write_bytes(data)
-            w, h = db.image_size(UPLOAD_DIR / filename)
-            cur = conn.execute(
-                "INSERT INTO memes(filename, sha256, phash, dhash, original_name, approved, uploaded_by, width, height)"
-                " VALUES (?,?,?,?,?,?,?,?,?)",
-                (filename, dup["sha256"], *dup["hashes"], f.filename, approved, user["id"], w, h))
-            conn.commit()
-            meme_id = cur.lastrowid
-        pool.submit(run_tagging, meme_id)
-        out.append({"name": f.filename, "meme": load_meme(meme_id, user)})
-    return out
+                meme_id = db.add_meme(conn, data, ext, dup, f.filename, approved, user["id"])
+            except sqlite3.IntegrityError:  # hai người đăng cùng một ảnh cùng lúc
+                dup["exact"] = conn.execute("SELECT id FROM memes WHERE sha256=?", (dup["sha256"],)).fetchone()["id"]
+        if dup["exact"]:
+            return {"name": f.filename, "duplicate": "exact", "matches": [{"distance": 0, "meme": _brief(dup["exact"])}]}
+    return {"name": f.filename, "meme": load_meme(meme_id, user)}
 
 
 # ---------- Xem & tìm kiếm ----------
 
 ADMIN_FILTERS = {
     "approval": "m.approved = 0",                                   # chờ admin duyệt
-    "verified": "m.verified = 1",
-    "auto": "m.verified = 0 AND m.status = 'done'",                 # model tự gắn, chưa kiểm tra
-    "review": "m.verified = 0 AND m.status != 'done'",              # chờ Claude / đang chạy / lỗi
+    "done": "m.status = 'done'",                                    # đã có dữ liệu
+    "review": "m.status != 'done'",                                 # chờ Claude phân tích
 }
 
 
@@ -246,17 +208,20 @@ def search(q: str = "", category: str = "", review: str = "", mine: str = "",
 
 @app.get("/api/review-counts")
 def review_counts(user=Depends(current_user)):
-    with lock:
-        if user and user["role"] == "admin":
-            return {k: conn.execute(f"SELECT COUNT(*) FROM memes m WHERE {w}").fetchone()[0]
-                    for k, w in ADMIN_FILTERS.items()} | {"all": conn.execute("SELECT COUNT(*) FROM memes").fetchone()[0]}
+    counts = {"all": "1=1"}
+    if user and user["role"] == "admin":
+        clause, params = "1=1", []
+        counts |= ADMIN_FILTERS
+    else:
         clause, params = visible_sql(user)
-        out = {"all": conn.execute(f"SELECT COUNT(*) FROM memes m WHERE {clause}", params).fetchone()[0]}
-        if user:
-            out["mine"] = conn.execute("SELECT COUNT(*) FROM memes WHERE uploaded_by = ?", (user["id"],)).fetchone()[0]
-            out["mine_pending"] = conn.execute("SELECT COUNT(*) FROM memes WHERE uploaded_by = ? AND approved = 0",
-                                               (user["id"],)).fetchone()[0]
-        return out
+        if user:  # visible_sql đã gồm mọi ảnh của chính user
+            counts |= {"mine": f"m.uploaded_by = {int(user['id'])}",
+                       "mine_pending": f"m.uploaded_by = {int(user['id'])} AND m.approved = 0"}
+    cols = [f"COUNT(CASE WHEN {w} THEN 1 END) AS \"{k}\"" for k, w in counts.items()]
+    if user and user["role"] == "admin":
+        cols.append("(SELECT COUNT(*) FROM dup_pairs WHERE status='open') AS dupes")
+    with lock:
+        return dict(conn.execute(f"SELECT {', '.join(cols)} FROM memes m WHERE {clause}", params).fetchone())
 
 
 @app.get("/api/memes/{meme_id}")
@@ -283,18 +248,19 @@ class TagsIn(BaseModel):
 def set_tags(meme_id: int, body: TagsIn, user=Depends(require_admin)):
     tags = sorted({t.strip().lower() for t in body.user_tags if t.strip()})
     with lock:
-        conn.execute("UPDATE memes SET user_tags=? WHERE id=?", (json.dumps(tags, ensure_ascii=False), meme_id))
+        n = conn.execute("UPDATE memes SET user_tags=? WHERE id=?", (json.dumps(tags, ensure_ascii=False), meme_id)).rowcount
         conn.commit()
-        db.reindex(conn, meme_id)
+        if n:
+            db.reindex(conn, meme_id)
     return load_meme(meme_id, user)
 
 
 @app.post("/api/memes/{meme_id}/reanalyze")
 def reanalyze(meme_id: int, user=Depends(require_admin)):
+    """Đưa ảnh về hàng chờ để lần chạy local sau Claude phân tích lại."""
     with lock:
-        conn.execute("UPDATE memes SET status='pending', error=NULL WHERE id=?", (meme_id,))
+        conn.execute("UPDATE memes SET status='review', verified=0, verified_at=NULL WHERE id=?", (meme_id,))
         conn.commit()
-    pool.submit(run_tagging, meme_id)
     return load_meme(meme_id, user)
 
 
@@ -310,21 +276,61 @@ def approve(meme_id: int, user=Depends(require_admin)):
 def delete_meme(meme_id: int, user=Depends(require_user)):
     """Admin xoá/từ chối bất kỳ ảnh nào; user chỉ rút lại ảnh chờ duyệt của chính mình."""
     with lock:
-        row = conn.execute("SELECT filename, approved, uploaded_by FROM memes WHERE id=?", (meme_id,)).fetchone()
+        row = conn.execute("SELECT approved, uploaded_by FROM memes WHERE id=?", (meme_id,)).fetchone()
         if not row:
             raise HTTPException(404)
         if user["role"] != "admin" and not (row["uploaded_by"] == user["id"] and not row["approved"]):
             raise HTTPException(403, "Bạn chỉ có thể xoá ảnh đang chờ duyệt của mình")
-        conn.execute("DELETE FROM memes WHERE id=?", (meme_id,))
-        conn.execute("DELETE FROM memes_fts WHERE rowid=?", (meme_id,))
-        conn.commit()
-    (UPLOAD_DIR / row["filename"]).unlink(missing_ok=True)
+        db.delete_meme(conn, meme_id)
     return {"ok": True}
 
 
-app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+# ---------- Ảnh trùng ----------
+
+class ResolveIn(BaseModel):
+    a_id: int
+    b_id: int
+    keep_id: int | None = None  # None = hai ảnh khác nhau, giữ cả hai
+
+
+@app.get("/api/duplicates")
+def duplicates(user=Depends(require_admin)):
+    with lock:
+        return db.open_pairs(conn)
+
+
+@app.post("/api/duplicates/scan")
+def scan_duplicates(user=Depends(require_admin)):
+    with lock:
+        return {"new": db.scan_duplicates(conn)}
+
+
+@app.post("/api/duplicates/resolve")
+def resolve_duplicate(body: ResolveIn, user=Depends(require_admin)):
+    pair = {body.a_id, body.b_id}
+    if len(pair) != 2 or (body.keep_id is not None and body.keep_id not in pair):
+        raise HTTPException(400, "Cặp ảnh không hợp lệ")
+    with lock:
+        if body.keep_id is None:
+            ok = db.mark_different(conn, body.a_id, body.b_id)
+        else:
+            ok = db.merge_duplicate(conn, body.keep_id, (pair - {body.keep_id}).pop())
+    if not ok:
+        raise HTTPException(404, "Không tìm thấy cặp ảnh này (có thể đã được xử lý)")
+    return {"ok": True}
+
+
+if not config.ON_VERCEL:  # trên Vercel ảnh được tải thẳng từ Blob
+    config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads", StaticFiles(directory=config.UPLOAD_DIR), name="uploads")
+
+
+@app.get("/logo.svg")
+def logo():
+    return FileResponse(config.ROOT / "static" / "logo.svg", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/")
 def index():
-    return FileResponse(ROOT / "static" / "index.html")
+    # no-cache: trình duyệt luôn hỏi lại, để bản deploy mới hiện ngay
+    return FileResponse(config.ROOT / "static" / "index.html", headers={"Cache-Control": "no-cache"})

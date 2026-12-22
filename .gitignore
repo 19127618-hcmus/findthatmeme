@@ -1,7 +1,9 @@
 .venv/
 data/
 __pycache__/
-.env
+.env*
+!.env.example
+.vercel/
 inbox/
 .DS_Store
 *.db

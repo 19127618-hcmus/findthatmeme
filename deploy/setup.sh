@@ -1,10 +1,10 @@
 #!/bin/bash
-# Cài Kho Meme lên máy Oracle Cloud (Ubuntu 22.04/24.04, user "ubuntu").
-# Chạy TRÊN SERVER:  curl -fsSL https://raw.githubusercontent.com/19127618-hcmus/Meme/main/deploy/setup.sh | bash
+# Cài FindThatMeme lên máy Oracle Cloud (Ubuntu 22.04/24.04, user "ubuntu").
+# Chạy TRÊN SERVER:  curl -fsSL https://raw.githubusercontent.com/19127618-hcmus/findthatmeme/main/deploy/setup.sh | bash
 # Tuỳ chọn tên miền riêng:  ... | DOMAIN=meme.example.com bash
 set -euo pipefail
 
-REPO=https://github.com/19127618-hcmus/Meme.git
+REPO=https://github.com/19127618-hcmus/findthatmeme.git
 APP_DIR=$HOME/Meme
 
 echo "==> Cài gói hệ thống"
@@ -24,7 +24,7 @@ echo "==> Cài thư viện Python"
 echo "==> Dịch vụ systemd (tự chạy lại khi lỗi/khởi động máy)"
 sudo tee /etc/systemd/system/meme.service >/dev/null <<EOF
 [Unit]
-Description=Kho Meme (FastAPI)
+Description=FindThatMeme (FastAPI)
 After=network-online.target
 
 [Service]

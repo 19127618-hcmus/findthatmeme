@@ -66,6 +66,10 @@ DUP_MAX = 6        # <= 6: chắc chắn trùng (biến thể thật đo đượ
 SIMILAR_MAX = 14   # 7-14: nghi trùng, cần người xác nhận
 
 
+def level(d: int) -> str:
+    return "trùng" if d <= DUP_MAX else "nghi trùng"
+
+
 def compute(path_or_img) -> tuple[str, str]:
     im = _load(path_or_img)
     return f"{phash(im):016x}", f"{dhash(im):016x}"

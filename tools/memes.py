@@ -1,13 +1,16 @@
-"""Công cụ dòng lệnh để Claude (Claude Code) nhập ảnh và duyệt/gắn tag meme.
+"""Công cụ dòng lệnh để Claude (Claude Code) nhập ảnh, phân tích ảnh chưa có dữ liệu và xử lý ảnh trùng.
+Làm việc trên kho cloud nếu .env có TURSO_DATABASE_URL, không thì trên data/ ở máy local.
 
     .venv/bin/python -m tools.memes stats
     .venv/bin/python -m tools.memes inbox            # nhập ảnh từ inbox/ vào kho (status=review)
-    .venv/bin/python -m tools.memes todo             # liệt kê meme chưa verified
-    .venv/bin/python -m tools.memes show <id>        # xem tag hiện tại + đường dẫn ảnh để xem
-    .venv/bin/python -m tools.memes save <id> <file.json | ->   # ghi tag của Claude, đánh dấu verified
-    .venv/bin/python -m tools.memes ok <id> [<id>...]           # tag hiện tại đã đúng -> verified
+    .venv/bin/python -m tools.memes todo [số lượng]  # ảnh CHƯA có dữ liệu + đường dẫn để xem (ảnh có rồi thì bỏ qua)
+    .venv/bin/python -m tools.memes show <id>        # xem dữ liệu hiện tại + đường dẫn ảnh
+    .venv/bin/python -m tools.memes save <id> <file.json | ->   # ghi dữ liệu phân tích
     .venv/bin/python -m tools.memes import <file> [--force]     # nhập 1 file (--force: bỏ qua cảnh báo nghi trùng)
-    .venv/bin/python -m tools.memes dupes            # quét cả kho tìm ảnh trùng
+    .venv/bin/python -m tools.memes dupes            # quét cả kho, ghi vào sổ trùng, liệt kê cặp chưa xử lý
+    .venv/bin/python -m tools.memes different <id> <id>         # đã xem: không trùng, đừng báo lại
+    .venv/bin/python -m tools.memes merge <id giữ> <id xoá>     # trùng thật: giữ 1, XOÁ HẲN ảnh kia
+    .venv/bin/python -m tools.memes approvals | approve <id..> | reject <id..>
 """
 
 import json
@@ -17,21 +20,18 @@ from pathlib import Path
 
 from PIL import Image
 
-from app import auth, db, imghash, tagger
+from app import config, db, imghash, storage, tagger
 
-ROOT = Path(__file__).resolve().parent.parent
-INBOX = ROOT / "inbox"
-UPLOADS = ROOT / "data" / "uploads"
-PREVIEWS = ROOT / "data" / "previews"
-ALLOWED = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
+INBOX = config.ROOT / "inbox"
+PREVIEWS = config.DATA_DIR / "previews"
+ALLOWED = config.ALLOWED
 
 conn = db.connect()
-auth.init(conn)
 
 
-def view_path(filename: str) -> str:
-    """Ảnh webp/gif được đổi sang PNG để Claude xem được."""
-    src = UPLOADS / filename
+def view_path(row) -> str:
+    """Đường dẫn ảnh trên máy (tự tải từ cloud nếu chưa có); webp/gif được đổi sang PNG để Claude xem được."""
+    src = storage.local_path(row["filename"], row["blob_url"])
     if src.suffix.lower() in {".jpg", ".jpeg", ".png"}:
         return str(src)
     PREVIEWS.mkdir(parents=True, exist_ok=True)
@@ -44,16 +44,17 @@ def view_path(filename: str) -> str:
 
 
 def cmd_stats():
-    r = conn.execute("""SELECT COUNT(*) total, SUM(verified) verified,
-        SUM(status='review') review, SUM(status='pending') pending, SUM(status='error') error FROM memes""").fetchone()
+    r = conn.execute("""SELECT COUNT(*) total, COUNT(CASE WHEN status='done' THEN 1 END) done,
+        COUNT(CASE WHEN approved=0 THEN 1 END) waiting,
+        (SELECT COUNT(*) FROM dup_pairs WHERE status='open') dupes FROM memes""").fetchone()
     inbox = [p for p in INBOX.iterdir() if p.suffix.lower() in ALLOWED] if INBOX.exists() else []
-    print(f"Tổng: {r['total']} | verified: {r['verified'] or 0} | chờ Claude: {r['review'] or 0} | "
-          f"đang chạy model: {r['pending'] or 0} | lỗi: {r['error'] or 0} | ảnh trong inbox/: {len(inbox)}")
+    print(f"Kho: {'CLOUD (Turso + Vercel Blob)' if config.CLOUD else 'LOCAL (data/)'}")
+    print(f"Tổng: {r['total']} | đã có dữ liệu: {r['done']} | chưa phân tích: {r['total'] - r['done']} | "
+          f"chờ admin duyệt: {r['waiting']} | cặp nghi trùng chưa xử lý: {r['dupes']} | ảnh trong inbox/: {len(inbox)}")
 
 
 def cmd_inbox():
     INBOX.mkdir(exist_ok=True)
-    UPLOADS.mkdir(parents=True, exist_ok=True)
     files = sorted(p for p in INBOX.iterdir() if p.is_file() and not p.name.startswith("."))
     if not files:
         print("inbox/ trống")
@@ -90,21 +91,18 @@ def import_file(p: Path, force: bool = False):
     if dup["similar"] and not force:
         best_id, best_d = dup["similar"][0]
         others = ", ".join(f"#{i}(d={d})" for i, d in dup["similar"])
-        best = conn.execute("SELECT filename FROM memes WHERE id=?", (best_id,)).fetchone()
+        best = conn.execute("SELECT filename, blob_url FROM memes WHERE id=?", (best_id,)).fetchone()
         if best_d <= imghash.DUP_MAX:
             dst = _move(p, "_trung")
             print(f"TRÙNG (d={best_d}) với {others}: {p.name} -> {dst}")
         else:
             dst = _move(p, "_nghi_trung")
-            print(f"NGHI TRÙNG với {others}: cần so sánh {dst}  <->  {view_path(best['filename'])}")
+            print(f"NGHI TRÙNG với {others}: cần so sánh {dst}  <->  {view_path(best)}")
         return
-    filename = f"{dup['sha256'][:16]}{p.suffix.lower().replace('.jpeg', '.jpg')}"
-    shutil.move(str(p), UPLOADS / filename)
-    w, h = db.image_size(UPLOADS / filename)
-    cur = conn.execute("INSERT INTO memes(filename, sha256, phash, dhash, status, original_name, width, height)"
-                       " VALUES (?,?,?,?,'review',?,?,?)", (filename, dup["sha256"], *dup["hashes"], p.name, w, h))
-    conn.commit()
-    print(f"NHẬP #{cur.lastrowid}: {p.name} -> {view_path(filename)}")
+    meme_id = db.add_meme(conn, data, p.suffix, dup, p.name)
+    p.unlink()  # ảnh đã nằm trong kho (và trong data/uploads/)
+    row = conn.execute("SELECT filename, blob_url FROM memes WHERE id=?", (meme_id,)).fetchone()
+    print(f"NHẬP #{meme_id}: {p.name} -> {view_path(row)}")
 
 
 def cmd_import(path, *flags):
@@ -118,7 +116,7 @@ def cmd_approvals():
     if not rows:
         print("Không có ảnh nào chờ admin duyệt")
     for r in rows:
-        print(f"#{r['id']} [{r['status']}] bởi {r['username']} | nsfw={bool(r['nsfw'])} | {view_path(r['filename'])} | {r['title'] or '(chưa có tag)'}")
+        print(f"#{r['id']} [{r['status']}] bởi {r['username']} | nsfw={bool(r['nsfw'])} | {view_path(r)} | {r['title'] or '(chưa có tag)'}")
 
 
 def cmd_approve(*ids):
@@ -130,38 +128,41 @@ def cmd_approve(*ids):
 
 def cmd_reject(*ids):
     for i in ids:
-        r = conn.execute("SELECT filename FROM memes WHERE id = ? AND approved = 0", (i,)).fetchone()
-        if not r:
+        if not conn.execute("SELECT 1 FROM memes WHERE id = ? AND approved = 0", (i,)).fetchone():
             print(f"#{i}: bỏ qua (không tồn tại hoặc đã được duyệt)")
             continue
-        conn.execute("DELETE FROM memes WHERE id = ?", (i,))
-        conn.execute("DELETE FROM memes_fts WHERE rowid = ?", (i,))
-        (UPLOADS / r["filename"]).unlink(missing_ok=True)
+        db.delete_meme(conn, int(i))
         print(f"#{i}: đã từ chối và xoá")
-    conn.commit()
 
 
 def cmd_dupes():
-    """Quét cả kho tìm các cặp ảnh trùng/nghi trùng (vd ảnh nhập trước khi có hệ thống chống trùng)."""
-    db.backfill_hashes(conn, UPLOADS)
-    rows = conn.execute("SELECT id, filename, phash, dhash FROM memes WHERE phash IS NOT NULL ORDER BY id").fetchall()
-    found = 0
-    for i, a in enumerate(rows):
-        for b in rows[i + 1:]:
-            d = imghash.distance((a["phash"], a["dhash"]), (b["phash"], b["dhash"]))
-            if d <= imghash.SIMILAR_MAX:
-                found += 1
-                level = "TRÙNG" if d <= imghash.DUP_MAX else "NGHI TRÙNG"
-                print(f"{level} d={d}: #{a['id']} {view_path(a['filename'])}  <->  #{b['id']} {view_path(b['filename'])}")
-    print(f"{found} cặp" if found else "Không có ảnh trùng trong kho")
+    """Quét cả kho; cặp đã đánh dấu 'different' không hiện lại."""
+    print(f"Cặp mới phát hiện: {db.scan_duplicates(conn)}")
+    pairs = conn.execute("""SELECT p.distance, a.id a_id, a.filename a_f, a.blob_url a_u, b.id b_id, b.filename b_f, b.blob_url b_u
+                            FROM dup_pairs p JOIN memes a ON a.id = p.a_id JOIN memes b ON b.id = p.b_id
+                            WHERE p.status = 'open' ORDER BY p.distance, p.a_id""").fetchall()
+    for p in pairs:
+        a, b = ({"filename": p[f"{k}_f"], "blob_url": p[f"{k}_u"]} for k in "ab")
+        print(f"{imghash.level(p['distance']).upper()} d={p['distance']}: #{p['a_id']} {view_path(a)}  <->  #{p['b_id']} {view_path(b)}")
+    print(f"{len(pairs)} cặp cần xem" if pairs else "Không có cặp trùng nào chưa xử lý")
 
 
-def cmd_todo():
-    rows = conn.execute("SELECT * FROM memes WHERE verified=0 AND status!='pending' ORDER BY id").fetchall()
+def cmd_different(a, b):
+    print("Đã ghi: không trùng" if db.mark_different(conn, int(a), int(b)) else "Cặp này không có trong sổ (chạy dupes trước)")
+
+
+def cmd_merge(keep, drop):
+    ok = db.merge_duplicate(conn, int(keep), int(drop))
+    print(f"Đã giữ #{keep}, xoá #{drop}" if ok else "Không tìm thấy một trong hai ảnh")
+
+
+def cmd_todo(limit="-1"):
+    rows = conn.execute("SELECT id, filename, blob_url, original_name, user_tags FROM memes WHERE status != 'done'"
+                        " ORDER BY id LIMIT ?", (int(limit),)).fetchall()
     if not rows:
-        print("Không còn meme nào cần duyệt")
+        print("Mọi ảnh trong kho đều đã có dữ liệu")
     for r in rows:
-        print(f"#{r['id']} [{r['status']}] {view_path(r['filename'])} | {r['title'] or '(chưa có tag)'}")
+        print(f"#{r['id']} {view_path(r)} | tên gốc: {r['original_name'] or '?'}")
 
 
 def cmd_show(meme_id):
@@ -169,9 +170,7 @@ def cmd_show(meme_id):
     if not r:
         sys.exit(f"Không có meme #{meme_id}")
     d = db.row_to_dict(r)
-    d["view_path"] = view_path(d["filename"])
-    for k in ("sha256", "error"):
-        d.pop(k, None)
+    d["view_path"] = view_path(r)
     print(json.dumps(d, ensure_ascii=False, indent=1))
 
 
@@ -179,27 +178,16 @@ def cmd_save(meme_id, src):
     if not conn.execute("SELECT 1 FROM memes WHERE id=?", (meme_id,)).fetchone():
         sys.exit(f"Không có meme #{meme_id}")
     raw = json.loads(sys.stdin.read() if src == "-" else Path(src).read_text(encoding="utf-8"))
-    data = tagger._normalize(raw)
+    data = tagger.normalize(raw)
     if raw.get("category") and data["category"] != str(raw["category"]).lower().strip():
         print(f"CẢNH BÁO: category '{raw['category']}' không hợp lệ -> 'khác'. Hợp lệ: {', '.join(tagger.CATEGORIES)}")
-    db.save_analysis(conn, meme_id, data, verified=True)
-    print(f"Đã lưu & verified #{meme_id}: {data['title']} ({len(data['keywords_vi'])} vi / {len(data['keywords_en'])} en)")
-
-
-def cmd_ok(*ids):
-    for i in ids:
-        r = conn.execute("SELECT status FROM memes WHERE id=?", (i,)).fetchone()
-        if not r or r["status"] != "done":
-            print(f"#{i}: bỏ qua (không tồn tại hoặc chưa có tag)")
-            continue
-        conn.execute("UPDATE memes SET verified=1, verified_at=datetime('now') WHERE id=?", (i,))
-        conn.commit()
-        print(f"#{i}: verified")
+    db.save_analysis(conn, int(meme_id), data)
+    print(f"Đã lưu #{meme_id}: {data['title']} ({len(data['keywords_vi'])} vi / {len(data['keywords_en'])} en)")
 
 
 if __name__ == "__main__":
     cmds = {"stats": cmd_stats, "inbox": cmd_inbox, "todo": cmd_todo, "show": cmd_show, "save": cmd_save,
-            "ok": cmd_ok, "import": cmd_import, "dupes": cmd_dupes,
+            "different": cmd_different, "merge": cmd_merge, "import": cmd_import, "dupes": cmd_dupes,
             "approvals": cmd_approvals, "approve": cmd_approve, "reject": cmd_reject}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         sys.exit(__doc__)

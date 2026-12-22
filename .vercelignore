@@ -1,0 +1,6 @@
+.venv
+data
+inbox
+.env*
+deploy
+tools

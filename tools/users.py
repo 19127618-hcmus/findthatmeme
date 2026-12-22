@@ -12,7 +12,6 @@ import sys
 from app import auth, db
 
 conn = db.connect()
-auth.init(conn)
 
 
 def ask_password() -> str:
