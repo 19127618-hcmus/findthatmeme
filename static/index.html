@@ -190,6 +190,7 @@
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="17.5" cy="5.500" r="2.5"/><circle cx="17.5" cy="18.500" r="2.5"/><path d="m8.300 10.800 7-4M8.300 13.200l7 4"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
@@ -474,18 +475,54 @@ function card(m, first) {
   return `<div class="card" data-id="${m.id}">${badge}
     <button class="thumb" aria-label="Xem ${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" src="${esc(m.url)}"${dims} alt=""></button>
     <div class="meta"><div>${done ? `${m.near?.length ? `<div class="near">≈ ${esc(m.near.join(", "))}</div>` : ""}<div class="t">${esc(m.title)}</div><div class="k">${esc(kws)}</div>` : ""}</div>
-      <button class="btn primary copybtn" data-f="${esc(m.url)}" title="Copy ảnh (dán vào Messenger, Zalo…)">${ic("copy")}Copy</button></div></div>`;
+      <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${isGif(m.url) ? GIF_TITLE : "Copy ảnh (dán vào Messenger, Zalo…)"}">${isGif(m.url) ? GIF_LABEL : ic("copy") + "Copy"}</button></div></div>`;
 }
 
 $("#grid").onclick = async e => {
   const b = e.target.closest(".copybtn");
-  if (b) { e.stopPropagation(); copyImage(b.dataset.f, b); return; }
+  if (b) { e.stopPropagation(); sendImage(b.dataset.f, b); return; }
   const c = e.target.closest(".card"); if (c) openDetail(+c.dataset.id);
 };
 
 // Ảnh hiện trên lưới được cache không kèm header CORS; thêm tham số để trình duyệt tải bản riêng cho canvas
 const corsUrl = url => url.startsWith("http") ? url + "?cors=1" : url;
 const downloadUrl = url => url.startsWith("http") ? url + "?download=" : url;
+
+// Trình duyệt không cho ghi GIF động vào clipboard, nên GIF không có nút Copy:
+// điện thoại mở bảng chia sẻ của máy với file GIF gốc, máy tính thì tải file về để kéo vào chat
+const isGif = url => /\.gif$/i.test(url);
+const canShareGif = (() => {
+  try { return matchMedia("(pointer:coarse)").matches && navigator.canShare({ files: [new File([""], "a.gif", { type: "image/gif" })] }); }
+  catch { return false; }
+})();
+const GIF_LABEL = canShareGif ? ic("share") + "Chia sẻ" : ic("down") + "Tải GIF";
+const GIF_TITLE = canShareGif ? "Gửi GIF qua Messenger, Zalo…" : "Tải GIF rồi kéo vào khung chat";
+const sendImage = (url, btn) => !isGif(url) ? copyImage(url, btn) : canShareGif ? shareGif(url, btn) : downloadGif(url);
+
+function downloadGif(url) {
+  const a = document.createElement("a");
+  a.href = downloadUrl(url); a.download = "";
+  document.body.append(a); a.click(); a.remove();
+  toast("Đang tải GIF, tải xong kéo file vào khung chat để gửi");
+}
+
+let gifReady = null;  // GIF tải xong gần nhất, để bấm lại là chia sẻ được ngay
+async function shareGif(url, btn) {
+  if (btn.disabled) return;
+  try {
+    if (gifReady?.url !== url) {
+      btn.disabled = true; btn.textContent = "Đang tải…";
+      const res = await fetch(corsUrl(url));
+      if (!res.ok) throw new Error("không tải được ảnh");
+      gifReady = { url, file: new File([await res.blob()], url.split("/").pop(), { type: "image/gif" }) };
+    }
+    await navigator.share({ files: [gifReady.file] });
+  } catch (err) {
+    // NotAllowedError: tải lâu quá nên trình duyệt không còn coi là thao tác bấm của người dùng
+    if (err.name === "NotAllowedError") toast("GIF đã sẵn sàng, bấm Chia sẻ lần nữa để gửi");
+    else if (err.name !== "AbortError") toast("Không chia sẻ được: " + err.message);
+  } finally { btn.disabled = false; btn.innerHTML = GIF_LABEL; }
+}
 
 // Copy ảnh vào clipboard dạng PNG (định dạng duy nhất mọi trình duyệt hỗ trợ) để dán thẳng vào chat
 async function copyImage(url, btn) {
@@ -508,7 +545,7 @@ async function copyImage(url, btn) {
   try {
     // Truyền Promise vào ClipboardItem để Safari vẫn coi là thao tác trực tiếp của người dùng
     await navigator.clipboard.write([new ClipboardItem({ "image/png": toPng() })]);
-    done(url.endsWith(".gif") ? "Đã copy ảnh (GIF chỉ copy được khung hình đầu)" : "Đã copy ảnh, dán (Ctrl/Cmd+V) vào chat được rồi", true);
+    done("Đã copy ảnh, dán (Ctrl/Cmd+V) vào chat được rồi", true);
   } catch (err) {
     try {
       await navigator.clipboard.writeText(new URL(url, location.href).href);
@@ -538,8 +575,8 @@ async function openDetail(id) {
         <button class="btn round" id="close" aria-label="Đóng">${ic("x")}</button></div>
       <div class="status">${statusLine}${admin && m.nsfw ? ` · <b class="danger">NSFW</b>` : ""}</div>
       <div class="desc">${esc(m.description || m.error || "")}</div>
-      <div class="actions"><button class="btn primary" id="copyImg">${ic("copy")}Copy ảnh</button>
-        <a class="btn" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a></div>
+      <div class="actions"><button class="btn primary" id="copyImg">${isGif(m.url) ? GIF_LABEL : ic("copy") + "Copy ảnh"}</button>
+        ${isGif(m.url) && !canShareGif ? "" : `<a class="btn" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}</div>
       ${sec("Phân loại", m.category ? tagList([m.category]) : "")}
       ${sec("Template", m.template ? tagList([m.template]) : "")}
       ${sec("Chữ trên ảnh (OCR)", m.ocr_text ? `<div class="ocr">${esc(m.ocr_text)}</div>` : "")}
@@ -562,7 +599,7 @@ async function openDetail(id) {
   d.showModal();
   d.querySelectorAll(".tag").forEach(t => t.onclick = () => { d.close(); setQuery(t.dataset.q); });
   $("#close").onclick = () => d.close();
-  $("#copyImg").onclick = e => copyImage(m.url, e.currentTarget);
+  $("#copyImg").onclick = e => sendImage(m.url, e.currentTarget);
   const refresh = () => { load(); loadCats(); };
   if ($("#approve")) $("#approve").onclick = async () => { await api(`/api/memes/${id}/approve`, { method: "POST" }); toast(m.status === "done" ? "Đã duyệt, ảnh đã hiện công khai" : "Đã duyệt, ảnh sẽ hiện công khai sau khi được phân tích"); d.close(); refresh(); };
   if ($("#saveTags")) $("#saveTags").onclick = async () => {
