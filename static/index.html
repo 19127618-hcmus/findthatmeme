@@ -435,7 +435,10 @@ async function load(more = false) {
   await ready;
   if (ctl !== loadCtl) return;  // đã có lượt tìm mới hơn
   if (!res.ok) toast("Lỗi tải danh sách meme (" + res.status + ")");
-  if (more) addToGrid(memes);
+  if (more) {  // kho vừa có thêm ảnh thì trang sau bị đẩy lùi, trả lại cả ảnh đã hiện: bỏ những ảnh đó
+    const have = new Set(gridItems.map(m => m.id));
+    addToGrid(memes.filter(m => !have.has(m.id)));
+  }
   else if (memes.length) { gridItems = []; buildColumns(); addToGrid(memes); }
   else { gridItems = []; $("#grid").innerHTML = `<div class="empty">Không có meme nào${state.q ? ` ${state.smart ? "gần nghĩa với" : "khớp"} “${esc(state.q)}”` : ""}.${
     state.q.trim() && !state.smart ? ` <p><button class="btn primary" onclick="$('#smart').click()">${ic("spark")}Thử tìm theo nghĩa</button></p>` : ""}</div>`; }
