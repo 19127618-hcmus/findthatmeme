@@ -1,7 +1,7 @@
 # FindThatMeme
 
 Website lưu trữ và tìm kiếm meme (FastAPI). Web chạy trên **Vercel**; DB (Postgres) và ảnh (Storage, bucket `memes`) ở **Supabase**.
-Web KHÔNG tự phân tích ảnh và không dùng API key của model nào. **Thỉnh thoảng Claude Code chạy ở máy này để phân tích
+Web KHÔNG tự phân tích ảnh và không dùng API key nào; nút "Tìm nâng cao" chạy một model chữ nhỏ ngay trên Vercel. **Thỉnh thoảng Claude Code chạy ở máy này để phân tích
 những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì bỏ qua), nhập ảnh từ `inbox/`, và xử lý ảnh trùng.**
 
 ## Cấu trúc
@@ -9,6 +9,7 @@ những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì b
 - `app/config.py` – chọn chế độ: có `SUPABASE_DB_URL` → cloud; không có → local (`data/memes.db` + `data/uploads/`)
 - `app/db.py` – schema, tìm kiếm không dấu, sổ ảnh trùng · `app/pg.py` – kết nối Postgres, dịch cú pháp SQLite · `app/storage.py` – lưu ảnh
 - `app/tagger.py` – danh mục (`CATEGORIES`) và chuẩn hoá JSON tag
+- `app/ranking.py` – chấm điểm xếp hạng kết quả tìm · `app/semantic.py` – tìm nâng cao · `app/meanings.py` – bảng nhóm nghĩa · `app/guess.py` + `app/model/` – model đoán từ lạ
 - `tools/memes.py` – CLI cho Claude · `tools/push_cloud.py` – đẩy kho local lên cloud lần đầu
 - `data/uploads/` – ở chế độ cloud chỉ là cache/backup, CLI tự tải ảnh còn thiếu về · `inbox/` – nơi người dùng thả ảnh thủ công
 - `.env` – chứa token: **không đọc, không in nội dung file này ra**; chỉ sửa đúng dòng cần sửa bằng `sed`
@@ -72,6 +73,22 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   - Admin cũng làm được trên web ở tab "🔁 Nghi trùng".
 - `original_name` (tên file gốc) thường chứa gợi ý nội dung – đọc nó khi gắn tag.
 
+## Xếp hạng kết quả (`app/ranking.py`)
+- DB chỉ lọc ảnh có đủ các từ, thứ tự do `ranking.py` chấm, giống nhau ở SQLite và Postgres. Muốn chỉnh thì sửa các hằng số đầu file.
+- Điểm cao: trùng khít tag cảm xúc/tag thủ công, có trong tiêu đề, từ khóa đứng **đầu** `keywords_vi`, đúng dấu, các từ liền cụm.
+  Điểm thấp: chỉ nhắc trong mô tả/`use_cases`, hoặc nằm trong từ ghép khác nghĩa ("buồn" trong "buồn ngủ", theo `meanings.py`).
+- Vì vậy khi gắn tag, thứ tự `keywords_vi` và từ trong `title`, `emotions` quyết định ảnh đứng ở đâu.
+
+## Tìm nâng cao (`/api/memes?smart=1`)
+- Tìm thường chỉ khớp chữ. Bấm nút mới tìm theo nghĩa: thêm ảnh gần nghĩa (kèm `near`), xếp chung một bảng điểm với ảnh khớp chữ;
+  ảnh gần nghĩa đứng dưới ảnh có tag đúng chữ nhưng trên ảnh chỉ nhắc thoáng qua.
+- Câu tìm và tag của ảnh đều được đổi ra nhóm nghĩa theo bảng `app/meanings.py`; không lưu gì trong DB nên `save`/sửa tag là có hiệu lực ngay.
+  Câu tìm không có từ nào trong bảng thì model (gte-multilingual-base int8, đã cắt từ vựng) đoán nhóm, dưới `MIN_COS` thì bỏ.
+- Sau khi phân tích ảnh mới: `.venv/bin/python -m tools.build_semantic --missing` liệt kê cảm xúc/tag thủ công chưa có trong bảng.
+  Thêm từ đáng thêm vào đúng nhóm rồi chạy `.venv/bin/python -m tools.build_semantic` để cập nhật `app/model/terms.npz`.
+- Không import `guess` ở đầu `main.py`: tìm thường và khởi động không được phải nạp model (`semantic` chỉ là bảng chữ, import được).
+- Vercel giới hạn 500MB mỗi function, hiện dùng khoảng 365MB; file trong `app/model/` phải dưới 100MB mỗi file (GitHub).
+
 ## JSON khi `save`
 ```json
 {
@@ -93,9 +110,23 @@ Danh mục hợp lệ: hài hước, động vật, phim ảnh, anime, game, th�
 tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi tiếng, reaction, wholesome, dark humor, khác.
 
 ## Tiêu chuẩn tag
+- **Đọc theo nghĩa meme, không chỉ tả cảnh thật.** Với mỗi ảnh, trả lời đủ 3 câu trước khi viết JSON:
+  1. *Nghĩa đen*: ai đang làm gì? Soi từng tay/chân, tư thế, ánh mắt; phóng to chỗ khó nhìn.
+  2. *Nghĩa meme*: dáng/tay/mặt này giống động tác hay tình huống nào của người? Liên hệ văn hoá và mạng xã hội VN
+     (hoà thượng chào "A Di Đà Phật", chào cờ/chào Đảng, vái lạy, khoanh tay xin lỗi, sếp mắng, đòi nợ, hóng drama…).
+  3. *Nghĩa dùng*: người ta gửi ảnh này để nói câu gì? Câu đó phải có trong từ khóa.
+- Nghĩa meme mạnh nhất lên `title` và đầu `description`; nghĩa đen và các cách hiểu khác vẫn phải có trong từ khóa và `use_cases`.
+  Mỗi ảnh nên có từ 2 cách hiểu trở lên nếu ảnh thật sự gợi ra; không bịa nghĩa mà nhìn ảnh không thấy.
+- **Bắt buộc có từ khóa hành động**: 3-6 động từ gọi đúng việc đang thấy trong ảnh, theo từ người ta buột miệng nói khi nhìn ảnh,
+  kèm từ đồng nghĩa (vd: cắn, đớp, táp, ngoạm, há mồm). Hành động dễ thấy nhất phải đứng **đầu** `keywords_vi`, có trong `title`
+  và `description`, có bản tiếng Anh trong `keywords_en`, và có ít nhất 1 `use_cases` dùng theo nghĩa đó. Đừng chỉ ghi cảm xúc suy ra từ hành động.
+  Trước khi `save`, tự hỏi: "người chưa biết ảnh này nhìn 1 giây sẽ nói con này đang làm gì?" – từ đó đã đứng đầu chưa?
+  Ảnh thật sự không có hành động (chỉ chữ, mặt đơ) thì dùng tư thế/ánh mắt (nhìn chằm chằm, ngồi im, nằm dài).
+- Ví dụ đã sửa: chó há mồm to lao tới = cắn/đớp/táp (nghĩa phụ: gào thét, chửi); mèo dựng một chân trước ngực = hoà thượng chào (không phải "giơ tay xin chào");
+  mèo con giơ tay ngang trán trước máy sưởi = chào Đảng (nghĩa phụ: sưởi ấm, che mặt vì chói).
 - Quan sát mắt, miệng, tay, tương tác → xác định cảm xúc **chính xác** (đắc ý ≠ vui ≠ điên; ngơ ngác ≠ ngạc nhiên;
   bịt miệng = bảo im lặng ≠ an ủi). Từ khóa theo **ý nghĩa người dùng sẽ gõ**, không tả ngoại hình.
-- `keywords_vi` ưu tiên: ý nghĩa/cảm xúc → tiếng lóng mạng VN phù hợp (cạn lời, toang, hóng, ủa, hả, j zậy…)
+- `keywords_vi` ưu tiên: hành động dễ thấy nhất → ý nghĩa/cảm xúc → tiếng lóng mạng VN phù hợp (cạn lời, toang, hóng, ủa, hả, j zậy…)
   → cụm từ chính trong chữ trên ảnh → nhân vật/template → tình huống đời thường (deadline, sếp, crush…).
 - Viết thường, đúng chính tả có dấu, 1-4 từ mỗi từ khóa; tối đa 3 từ khóa chứa tên nhân vật;
   không dùng từ vô nghĩa như "meme", "hình ảnh", "reaction image".

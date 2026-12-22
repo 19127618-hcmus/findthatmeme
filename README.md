@@ -8,7 +8,11 @@ Người dùng ──> Web trên Vercel ──> Supabase (Postgres + Storage ả
 Máy của bạn: Claude Code ───────────────┘  thỉnh thoảng phân tích ảnh chưa có dữ liệu
 ```
 
-Web không gọi model AI nào. Ảnh mới nằm ở trạng thái "Chưa phân tích" cho đến khi bạn chạy phân tích ở máy local.
+Tìm thường khớp theo chữ. Nút "Tìm nâng cao" tìm theo nghĩa: gõ "lo lắng" ra cả ảnh hoang mang, sợ hãi. Phần này dùng
+bảng nhóm nghĩa (`app/meanings.py`) và một model nhỏ chạy ngay trên Vercel, không cần API key.
+Kết quả được chấm điểm, ảnh hợp nhất lên đầu (`app/ranking.py`).
+
+Web không tự phân tích ảnh. Ảnh mới nằm ở trạng thái "Chưa phân tích" cho đến khi bạn chạy phân tích ở máy local.
 
 ## Đưa lên Vercel (làm một lần)
 1. **Supabase**: tạo project tại https://supabase.com/dashboard, vùng **Singapore** (gần web nhất, xem `vercel.json`). Lấy 3 giá trị:

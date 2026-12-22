@@ -274,7 +274,7 @@ def fts_insert(conn, row) -> tuple[str, list]:
     template, category = [m["template"] or ""], [m["category"] or ""]
     keywords = m["keywords_vi"] + m["keywords_en"] + m["user_tags"]
     if conn.kind == "pg":
-        # Trọng số A > B > C > D, xem search_sql
+        # Trọng số A > B > C > D hiện không dùng tới, thứ tự do app/ranking.py chấm
         groups = (template + keywords, title + ocr + m["characters"], category + m["emotions"] + m["use_cases"], desc)
         doc = " || ".join(f"setweight(to_tsvector('simple', ?), '{w}')" for w in "ABCD")
         return f"INSERT INTO memes_fts(rowid, doc) VALUES (?, {doc})", [m["id"], *(fold(" ".join(g)) for g in groups)]
@@ -313,18 +313,30 @@ def save_analysis(conn, meme_id: int, r: dict) -> None:
     reindex(conn, meme_id)
 
 
-def search_sql(conn, q: str) -> tuple[str, str, str, str] | None:
-    """(FROM, WHERE, ORDER BY, giá trị tham số) cho câu tìm kiếm; None nếu q không có chữ nào.
-    Mọi từ đều phải khớp. Từ ngắn (vd "hả", "ủa") khớp chính xác; từ dài khớp tiền tố, tránh "ha" khớp cả "hàng", "hành"...
-    WHERE và ORDER BY đều có đúng một dấu ? nhận cùng giá trị."""
-    words = fold(q).split()
-    if not words:
+# Hai kiểu đặt dấu thanh: "hoà" và "hòa" là một
+_TONES = [(v + t, u + w) for v, w, marks in (("o", "a", "àáảãạ"), ("o", "e", "èéẻẽẹ"), ("u", "y", "ỳýỷỹỵ"))
+          for t, u in zip(marks, {"o": "òóỏõọ", "u": "ùúủũụ"}[v])]
+
+
+def tone_variants(q: str) -> tuple[str, str]:
+    new = old = q
+    for a, b in _TONES:
+        new, old = new.replace(b, a), old.replace(a, b)
+    return new, old
+
+
+def words(s: str) -> tuple[str, ...]:
+    """Viết thường, giữ dấu, thống nhất cách đặt dấu thanh (hoà = hòa)."""
+    return tuple(re.findall(r"[^\W_]+", tone_variants(unicodedata.normalize("NFC", s.lower()))[0]))
+
+
+def search_sql(conn, q: str) -> tuple[str, str, list] | None:
+    """(FROM, WHERE, tham số) lọc ảnh khớp câu tìm; None nếu q không có chữ nào. Thứ tự do app/ranking.py chấm.
+    Mọi từ đều phải khớp. Từ ngắn (vd "hả", "ủa") khớp chính xác; từ dài khớp tiền tố, tránh "ha" khớp cả "hàng", "hành"..."""
+    terms = fold(q).split()
+    if not terms:
         return None
     source = "memes_fts f JOIN memes m ON m.id = f.rowid"
     if conn.kind == "pg":
-        return (source, "f.doc @@ to_tsquery('simple', ?)",
-                "ts_rank('{0.1, 0.3, 0.7, 1.0}', f.doc, to_tsquery('simple', ?)) DESC, m.id DESC",
-                " & ".join(f"{w}:*" if len(w) >= 3 else w for w in words))
-    # bm25: trọng số cao cho template/keywords/ocr, thấp cho description. (? IS NULL chỉ để dùng hết tham số thứ hai)
-    return (source, "memes_fts MATCH ?", "bm25(memes_fts, 3, 1, 4, 5, 2, 4, 2, 5, 2), ? IS NULL",
-            " ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in words))
+        return source, "f.doc @@ to_tsquery('simple', ?)", [" & ".join(f"{w}:*" if len(w) >= 3 else w for w in terms)]
+    return source, "memes_fts MATCH ?", [" ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in terms)]

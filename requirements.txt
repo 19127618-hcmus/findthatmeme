@@ -5,3 +5,4 @@ python-multipart
 httpx
 numpy
 psycopg[binary,pool]>=3.3
+onnxruntime

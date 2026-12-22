@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL.Image import DecompressionBombError
 from pydantic import BaseModel
 
-from . import auth, config, db, imghash
+from . import auth, config, db, imghash, ranking
 
 MAX_FILES_PER_UPLOAD = 30
 
@@ -178,9 +178,10 @@ ADMIN_FILTERS = {
 
 
 @app.get("/api/memes")
-def search(q: str = "", category: str = "", review: str = "", mine: str = "",
+def search(q: str = "", category: str = "", review: str = "", mine: str = "", smart: str = "",
            limit: int = 60, offset: int = 0, user=Depends(current_user)):
-    limit = max(1, min(limit, 200))
+    """Có q: xếp theo điểm của app/ranking.py. smart=1: thêm cả ảnh gần nghĩa (kèm "near" = các tag gần nghĩa)."""
+    limit, offset = max(1, min(limit, 200)), max(0, offset)
     clause, params = visible_sql(user)
     where = [clause]
     if category:
@@ -193,15 +194,30 @@ def search(q: str = "", category: str = "", review: str = "", mine: str = "",
         params.append(user["id"])
     found = db.search_sql(conn, q)
     if found:
-        source, match, order, term = found
-        where, params = [match] + where, [term] + params + [term]
-    else:
-        # Ảnh đã có tag lên trước, ảnh chưa có tag xuống cuối; trong mỗi nhóm mới nhất trước
-        source, order = "memes m", "(m.status = 'done') DESC, m.id DESC"
-    sql = f"SELECT m.* FROM {source} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ? OFFSET ?"
+        return _ranked_search(q, found, where, params, smart in ("1", "true"))[offset:offset + limit]
+    # Không có câu tìm: ảnh đã có tag lên trước, ảnh chưa có tag xuống cuối; trong mỗi nhóm mới nhất trước
     with lock:
-        rows = conn.execute(sql, params + [limit, offset]).fetchall()
+        rows = conn.execute(f"SELECT m.* FROM memes m WHERE {' AND '.join(where)} "
+                            "ORDER BY (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
     return [db.row_to_dict(r) for r in rows]
+
+
+def _ranked_search(q: str, found: tuple, where: list[str], params: list, smart: bool) -> list[dict]:
+    """where/params là bộ lọc quyền xem, danh mục, tab: áp dụng cho cả ảnh khớp từ khóa lẫn ảnh gần nghĩa."""
+    source, match, match_params = found
+    cond = " AND ".join(where)
+    with lock:
+        rows = conn.execute(f"SELECT m.* FROM {source} WHERE {match} AND {cond}", match_params + params).fetchall()
+        everything = conn.execute(f"SELECT m.* FROM memes m WHERE {cond}", params).fetchall() if smart else []
+    memes = [db.row_to_dict(r) for r in rows]
+    if not smart:
+        return ranking.order(q, memes)
+    from . import guess, semantic  # guess kéo theo model, chỉ nạp khi có người bấm "Tìm nâng cao"
+    exact = {m["id"] for m in memes}
+    pool = [db.row_to_dict(r) for r in everything]
+    sense = semantic.rank(q, pool, lambda text: guess.groups(text, semantic.table()))
+    memes += [m | {"near": sense[m["id"]][0]} for m in pool if m["id"] in sense and m["id"] not in exact]
+    return ranking.order(q, memes, {i: s for i, (_, s) in sense.items()})
 
 
 @app.get("/api/review-counts")
