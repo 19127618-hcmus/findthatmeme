@@ -339,12 +339,26 @@ if not config.ON_VERCEL:  # trên Vercel ảnh được tải thẳng từ Supab
     app.mount("/uploads", StaticFiles(directory=config.UPLOAD_DIR), name="uploads")
 
 
-@app.get("/logo.svg")
-def logo():
-    return FileResponse(config.ROOT / "static" / "logo.svg", headers={"Cache-Control": "public, max-age=86400"})
+# Logo, favicon, icon màn hình chính và ảnh xem trước khi chia sẻ link. HEAD: vài bot chia sẻ hỏi trước khi tải.
+BRAND_FILES = {
+    "logo.svg": "image/svg+xml", "favicon.ico": "image/x-icon", "apple-touch-icon.png": "image/png",
+    "icon-192.png": "image/png", "icon-512.png": "image/png", "og.jpg": "image/jpeg",
+    "site.webmanifest": "application/manifest+json",
+}
 
 
-@app.get("/")
+def _brand_route(name: str, media_type: str) -> None:
+    @app.api_route(f"/{name}", methods=["GET", "HEAD"], include_in_schema=False)
+    def brand_file():
+        return FileResponse(config.ROOT / "static" / name, media_type=media_type,
+                            headers={"Cache-Control": "public, max-age=86400"})
+
+
+for _name, _type in BRAND_FILES.items():
+    _brand_route(_name, _type)
+
+
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def index():
     # no-cache: trình duyệt luôn hỏi lại, để bản deploy mới hiện ngay
     return FileResponse(config.ROOT / "static" / "index.html", headers={"Cache-Control": "no-cache"})
