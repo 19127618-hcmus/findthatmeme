@@ -44,7 +44,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 |---|---|
 | Khách | xem, tìm kiếm, copy/tải ảnh **đã duyệt** |
 | user | + đăng ảnh (`approved=0`, chờ admin duyệt), xem & rút lại ảnh chờ duyệt của mình |
-| admin | + duyệt/từ chối, sửa tag thủ công, yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; ảnh admin đăng không cần duyệt |
+| admin | + duyệt/từ chối, sửa tay mọi nhãn (nút "Sửa nhãn") và tag thủ công, yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; ảnh admin đăng không cần duyệt |
 
 - Ảnh user đăng: admin duyệt trên web → Claude phân tích ở lần chạy local sau → ảnh hiện công khai.
 - Ảnh nhập từ `inbox/` (Claude làm) coi như admin đăng: `approved=1`.
@@ -147,4 +147,6 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.
 - Tag thủ công của người dùng (`user_tags`) không bao giờ bị ghi đè khi `save`.
+- Admin bấm "Sửa nhãn" rồi lưu (`PUT /api/memes/{id}/labels`) thì ảnh thành `done`, `todo` bỏ qua ảnh đó. Khác tag thủ công, nhãn sửa tay **bị ghi đè**
+  nếu `save` lại, nên chỉ phân tích lại ảnh `done` khi người dùng yêu cầu.
 - Bấm "Yêu cầu phân tích lại" trên web đưa ảnh về `review`, lần chạy local sau `todo` sẽ liệt kê nó.

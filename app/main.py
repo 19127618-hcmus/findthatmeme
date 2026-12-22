@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth, config, db, ranking, semantic
+from . import auth, config, db, ranking, semantic, tagger
 
 MAX_FILES_PER_UPLOAD = 30
 
@@ -121,7 +121,8 @@ def me(user=Depends(current_user)):
 
 @app.get("/api/config")
 def public_config():
-    return {"max_bytes": config.MAX_BYTES, "allow_register": config.ALLOW_REGISTER}
+    return {"max_bytes": config.MAX_BYTES, "allow_register": config.ALLOW_REGISTER,
+            "categories": tagger.CATEGORIES}
 
 
 # ---------- Đăng ảnh ----------
@@ -274,6 +275,37 @@ def set_tags(meme_id: int, body: TagsIn, user=Depends(require_admin)):
         conn.commit()
         if n:
             db.reindex(conn, meme_id)
+    return load_meme(meme_id, user)
+
+
+class LabelsIn(BaseModel):
+    title: str
+    description: str
+    ocr_text: str
+    template: str
+    category: str
+    characters: list[str]
+    emotions: list[str]
+    keywords_vi: list[str]
+    keywords_en: list[str]
+    use_cases: list[str]
+    nsfw: bool
+
+
+@app.put("/api/memes/{meme_id}/labels")
+def set_labels(meme_id: int, body: LabelsIn, user=Depends(require_admin)):
+    """Admin sửa tay toàn bộ nhãn. Ảnh chưa phân tích được coi là đã có dữ liệu (Claude sẽ bỏ qua). Tag thủ công lưu riêng ở /tags."""
+    if body.category not in tagger.CATEGORIES:
+        raise HTTPException(400, "Danh mục không hợp lệ")
+    labels = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump().items()}
+    with lock:
+        row = conn.execute("SELECT language FROM memes WHERE id=?", (meme_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Không tìm thấy meme")
+        labels = tagger.normalize(labels | {"language": row["language"]})
+        if not labels["title"] or not labels["keywords_vi"]:
+            raise HTTPException(400, "Cần có tiêu đề và ít nhất một từ khóa tiếng Việt")
+        db.save_analysis(conn, meme_id, labels, by_claude=False)
     return load_meme(meme_id, user)
 
 
