@@ -1,10 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="FindThatMeme">
-  <path d="M44 44 L57 57" stroke="#e8a900" stroke-width="10" stroke-linecap="round"/>
-  <circle cx="27" cy="27" r="22" fill="#ffcc33" stroke="#fff" stroke-width="4"/>
-  <g fill="none" stroke="#1a1d24" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M14 23 l4.5 -4.5 l4.5 4.5"/>
-    <path d="M31 23 l4.5 -4.5 l4.5 4.5"/>
-  </g>
-  <path d="M14.5 29 H39.5 A12.5 12.5 0 0 1 14.5 29 Z" fill="#1a1d24" stroke="#1a1d24" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M20 38.6 Q27 32.6 34 38.6 Q27 43.6 20 38.6 Z" fill="#ff6b6b"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="146 60 810 810" role="img" aria-label="FindThatMeme">
+  <g fill="#a884ff" stroke="#a884ff" stroke-width="108" stroke-linejoin="round"><path d="M268 617 A260 260 0 1 1 355 684 Q290 714 220 712 Q252 668 268 617 Z"/><g stroke="none"><rect x="-140.0" y="-96.0" width="280" height="192" rx="80" transform="translate(813 657) rotate(36)"/></g></g>
+  <g fill="#160a52" stroke="#160a52" stroke-width="80" stroke-linejoin="round"><path d="M268 617 A260 260 0 1 1 355 684 Q290 714 220 712 Q252 668 268 617 Z"/><g stroke="none"><rect x="-126.0" y="-82.0" width="252" height="164" rx="66" transform="translate(813 657) rotate(36)"/></g></g>
+  <path d="M268 617 A260 260 0 1 1 355 684 Q290 714 220 712 Q252 668 268 617 Z" fill="#fffaf3"/>
+  <g fill="#ffd62e"><rect x="-86.0" y="-42.0" width="172" height="84" rx="26" transform="translate(813 657) rotate(36)"/></g>
+  <path d="M316 340 Q350 282 418 262" fill="none" stroke="#fdeaa6" stroke-width="44" stroke-linecap="round"/>
+  <circle cx="501" cy="460" r="177" fill="#fffaf3" stroke="#160a52" stroke-width="30"/>
+  <g fill="none" stroke="#160a52" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"><path d="M382 414 L454 440 L389 474"/><path d="M602 374 L540 427 L614 434"/></g>
+  <path d="M463 494 L553 476 Q560 560 516 560 Q476 556 463 494 Z" fill="#160a52" stroke="#160a52" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M477 520 Q510 482 548 508 Q546 556 516 556 Q490 554 477 520 Z" fill="#ff6f78"/>
 </svg>
