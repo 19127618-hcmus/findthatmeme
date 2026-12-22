@@ -49,28 +49,23 @@
   .btn:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:2px; }
   .vh { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; pointer-events:none; }
 
-  /* Khung: thanh bên + bảng chính */
-  .shell { max-width:1480px; margin:0 auto; padding:16px; display:grid; grid-template-columns:220px minmax(0,1fr); gap:8px; align-items:start; }
-  .side { position:sticky; top:16px; height:calc(100vh - 32px); height:calc(100dvh - 32px); background:var(--panel); border-radius:20px; padding:20px 12px; display:flex; flex-direction:column; gap:20px; }
-  .brand { display:flex; align-items:center; gap:10px; padding:0 8px; font-size:16px; font-weight:700; letter-spacing:-.03em; line-height:1.2; }
+  /* Khung: một bảng chính, thanh trên đầu */
+  .shell { max-width:1480px; margin:0 auto; padding:16px; }
+  .topbar { display:flex; align-items:center; gap:8px; position:sticky; top:0; z-index:6; margin:0 -20px 18px; padding:12px 20px; border-radius:20px 20px 0 0; background:var(--panel); }
+  .brand { flex:1; min-width:0; display:flex; align-items:center; gap:10px; font-size:16px; font-weight:700; letter-spacing:-.03em; line-height:1.2; white-space:nowrap; }
   .brand small { display:block; font-size:12px; font-weight:500; letter-spacing:0; color:var(--ink-3); }
-  .navs { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:20px; }
-  .navs h2 { margin:0 0 4px; padding:0 8px; font-size:12px; font-weight:500; color:var(--ink-3); }
-  .nav { display:flex; width:100%; align-items:center; gap:8px; padding:6px 8px; margin-bottom:2px; border-radius:8px; font-size:14px; font-weight:500; text-align:left; color:var(--ink-2);
-         transition:color .15s var(--std), background .15s var(--std); }
+  #review { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; margin-bottom:12px; } #review:empty { display:none; }
+  .nav { flex:none; padding:6px 10px; border-radius:8px; font-size:14px; font-weight:500; color:var(--ink-2); white-space:nowrap; transition:color .15s var(--std), background .15s var(--std); }
   .nav:focus-visible { outline-offset:-2px; }
-  .nav span { margin-left:auto; font-size:12px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+  .nav span { margin-left:6px; font-size:12px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
   .nav:hover { color:var(--ink); background:var(--pill); } .nav.on { color:var(--ink); background:var(--pill-h); }
-  .foot { display:flex; align-items:center; gap:8px; padding:0 8px; }
-  #userbox { flex:1; min-width:0; display:flex; align-items:center; gap:8px; }
-  #userbox .who { flex:1; min-width:0; font-size:13px; font-weight:600; line-height:1.3; } .who b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .who small { font-weight:500; color:var(--ink-3); } #loginBtn { flex:1; }
+  #userbox { min-width:0; display:flex; align-items:center; gap:8px; }
+  .who { min-width:0; padding-left:4px; font-size:13px; font-weight:600; line-height:1.3; } .who b { display:block; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .who small { font-weight:500; color:var(--ink-3); }
   [data-theme="dark"] .moon, :root:not([data-theme="dark"]) .sun { display:none; }
 
-  main { background:var(--panel); border-radius:20px; padding:22px 20px 20px; min-height:calc(100vh - 32px); min-height:calc(100dvh - 32px); display:flex; flex-direction:column; min-width:0; }
-  .topbar, #scrim { display:none; }
-  .hero { display:flex; align-items:flex-start; gap:16px; margin-bottom:20px; }
-  .hero > div { flex:1; min-width:0; }
+  main { background:var(--panel); border-radius:20px; padding:0 20px 20px; min-height:calc(100vh - 32px); min-height:calc(100dvh - 32px); display:flex; flex-direction:column; min-width:0; }
+  .hero { margin-bottom:20px; }
   h1 { margin:0 0 6px; font-size:clamp(26px,3.2vw,34px); font-weight:700; letter-spacing:-.045em; line-height:1.25; text-wrap:balance; }
   h1 em { font-style:normal; background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent; padding-right:.06em; }
   .hero p { margin:0; font-size:15px; line-height:1.6; color:var(--ink-2); max-width:60ch; text-wrap:balance; }
@@ -150,21 +145,16 @@
   #toast:popover-open { animation:pop .35s var(--out); }
 
   @media (max-width:900px) {
-    .shell { display:block; padding:0; }
+    .shell { padding:0; }
     main { border-radius:0; min-height:100vh; min-height:100dvh; padding:0 14px 16px; }
-    .topbar { display:flex; align-items:center; gap:8px; position:sticky; top:0; z-index:4; margin:0 -14px 14px; padding:10px 14px; background:var(--panel); }
-    .topbar .brand { flex:1; justify-content:center; }
-    .hero .btn { display:none !important; }
-    .side { position:fixed; z-index:20; inset:8px auto 8px 8px; height:auto; width:min(280px,calc(100vw - 64px)); visibility:hidden; transform:translateX(-110%); transition:transform .4s var(--out), visibility .4s; }
-    .side.open { visibility:visible; transform:none; }
-    #scrim { display:block; position:fixed; inset:0; z-index:19; background:rgba(0,0,0,.5); opacity:0; pointer-events:none; transition:opacity .25s; } .side.open + #scrim { opacity:1; pointer-events:auto; }
-    .nav { padding-block:10px; } .search { padding-left:16px; }
+    .topbar { margin:0 -14px 10px; padding:10px 14px; border-radius:0; }
+    .search { padding-left:16px; }
   }
-  @media (min-width:901px) { .topbar .btn { display:none; } }
   @media (max-width:700px) {
     .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .shot img { max-height:50dvh; } .info { padding:12px 8px; }
     .duprow { grid-template-columns:1fr 1fr; } .duprow img { height:150px; } .dupinfo { grid-column:1 / -1; }
     dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; } dialog.narrow { max-width:none; }
+    .brand small, .who, #uploadBtn span { display:none; } #uploadBtn { width:38px; padding:0; }
     #smart { width:42px; padding:0; } #smart span { display:none; }
   }
   @media (prefers-reduced-motion:reduce) { *, *::before, *::after, ::backdrop { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
@@ -180,7 +170,6 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H10M15 8l4 4-4 4M19 12H10"/></symbol>
@@ -188,27 +177,18 @@
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></symbol>
 </svg>
 <div class="shell">
-  <aside class="side" id="side" aria-label="Thanh bên">
-    <div class="brand"><img src="/logo.svg" alt="" width="32" height="32"><div>FindThatMeme<small>Kho meme tiếng Việt</small></div></div>
-    <div class="navs">
-      <nav aria-label="Duyệt kho"><h2>Duyệt kho</h2><div id="review"></div></nav>
-      <nav aria-label="Gợi ý tìm" id="hints"><h2>Gợi ý tìm</h2></nav>
-    </div>
-    <div class="foot"><div id="userbox"></div>
-      <button class="btn round" id="theme" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối"><svg class="ic moon"><use href="#i-moon"/></svg><svg class="ic sun"><use href="#i-sun"/></svg></button></div>
-  </aside>
-  <div id="scrim"></div>
   <main>
     <div class="topbar">
-      <button class="btn round" id="menuBtn" aria-label="Mở menu" aria-controls="side" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
-      <div class="brand"><img src="/logo.svg" alt="" width="26" height="26">FindThatMeme</div>
-      <button class="btn round" id="topAct" aria-label="Tải ảnh lên"><svg class="ic"><use href="#i-up"/></svg></button>
+      <div class="brand"><img src="/logo.svg" alt="" width="32" height="32"><div>FindThatMeme<small>Kho meme tiếng Việt</small></div></div>
+      <label class="btn pill" id="uploadBtn" style="display:none"><svg class="ic"><use href="#i-up"/></svg><span>Tải lên</span><input id="file" class="vh" type="file" accept="image/*" multiple aria-label="Tải ảnh lên"></label>
+      <div id="userbox"></div>
+      <button class="btn round" id="theme" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối"><svg class="ic moon"><use href="#i-moon"/></svg><svg class="ic sun"><use href="#i-sun"/></svg></button>
     </div>
     <header class="hero">
       <div><h1>Tìm meme theo <em>ý nghĩa</em></h1><p>Gõ cảm xúc hoặc tình huống, chọn ảnh ưng ý rồi bấm Copy để dán thẳng vào chat.</p></div>
-      <label class="btn pill" id="uploadBtn" style="display:none"><svg class="ic"><use href="#i-up"/></svg>Tải lên<input id="file" class="vh" type="file" accept="image/*" multiple></label>
     </header>
     <div id="drop" style="display:none"></div>
+    <nav id="review" aria-label="Duyệt kho"></nav>
     <div class="catbar" id="catbar">
       <div id="cats"></div>
       <button class="catnav prev" aria-label="Cuộn danh mục sang trái"><svg class="ic"><use href="#i-left"/></svg></button>
@@ -249,7 +229,6 @@ async function loadMe() {
     ? `<div class="who"><b title="${esc(me.username)}">${esc(me.username)}</b><small>${isAdmin() ? "Admin" : "Thành viên"}</small></div>
        <button class="btn round" id="logoutBtn" aria-label="Đăng xuất" title="Đăng xuất">${ic("out")}</button>`
     : `<button class="btn primary" id="loginBtn">Đăng nhập</button>`;
-  $("#topAct").setAttribute("aria-label", me ? "Tải ảnh lên" : "Đăng nhập để tải ảnh lên");
   $("#uploadBtn").style.display = me ? "" : "none";
   $("#drop").style.display = me ? "" : "none";
   $("#drop").innerHTML = !me ? "" : ic("up") + `<span>${isAdmin()
@@ -257,7 +236,7 @@ async function loadMe() {
     : "Kéo thả ảnh vào đây hoặc Ctrl/Cmd+V để dán. Ảnh hiện công khai sau khi admin duyệt và gắn từ khóa."}</span>`;
   if (!isAdmin()) state.review = "";
   if (!me) state.mine = "";
-  $("#loginBtn") && ($("#loginBtn").onclick = () => { closeSide(); showLogin(); });
+  $("#loginBtn") && ($("#loginBtn").onclick = () => showLogin());
   $("#logoutBtn") && ($("#logoutBtn").onclick = async () => { await fetch("/api/auth/logout", { method: "POST" }); await loadMe(); loadCats(); load(); toast("Đã đăng xuất"); });
 }
 
@@ -303,13 +282,14 @@ async function loadReview() {
                          ["review", "Chưa phân tích", n.review], ["dupes", "Nghi trùng", n.dupes]];
   else if (me) tabs = [["", "Tất cả", n.all], ["mine", `Ảnh của tôi${n.mine_pending ? ` (${n.mine_pending} chờ)` : ""}`, n.mine]];
   const cur = state.mine ? "mine" : state.review;
-  $("#review").innerHTML = tabs.filter(([k, , c]) => !k || c || k === "dupes").map(([k, label, c]) =>
+  tabs = tabs.filter(([k, , c]) => !k || c || k === cur || k === "dupes");
+  // Chỉ còn mỗi "Tất cả" thì ẩn, vì hàng danh mục đã có nút đó
+  $("#review").innerHTML = tabs.length < 2 ? "" : tabs.map(([k, label, c]) =>
     `<button class="nav ${cur === k ? "on" : ""}" aria-pressed="${cur === k}" data-r="${k}">${label}<span>${c}</span></button>`).join("");
 }
 $("#review").onclick = e => {
   const c = e.target.closest(".nav"); if (!c) return;
   const k = c.dataset.r;
-  closeSide();
   if (k === "dupes") { showPairs(); return; }
   state.mine = k === "mine" ? "1" : ""; state.review = k === "mine" ? "" : k;
   loadReview(); load(); toTop();
@@ -628,25 +608,18 @@ document.addEventListener("paste", e => upload([...e.clipboardData.items].filter
 $("#q").oninput = e => { clearTimeout(deb); deb = setTimeout(() => { state.q = e.target.value; state.smart = ""; load(); toTop(); }, 250); };
 $("#q").onkeydown = e => { if (e.key === "Enter" && matchMedia("(hover:none)").matches) e.target.blur(); };  // ẩn bàn phím điện thoại
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") closeSide();
   if (e.key === "/" && !e.target.closest("input, dialog")) { e.preventDefault(); $("#q").focus(); }
 });
 $("#smart").onclick = () => setQuery($("#q").value, "1");
 
-// ---------- Thanh bên, giao diện sáng/tối, gợi ý ----------
-function openSide() { $("#side").classList.add("open"); $("#menuBtn").setAttribute("aria-expanded", "true"); $("#side .nav")?.focus(); }
-function closeSide() { if (!$("#side").classList.contains("open")) return; $("#side").classList.remove("open"); $("#menuBtn").setAttribute("aria-expanded", "false"); $("#menuBtn").focus(); }
-$("#menuBtn").onclick = openSide;
-$("#scrim").onclick = closeSide;
-$("#topAct").onclick = () => me ? $("#file").click() : showLogin();
+// ---------- Giao diện sáng/tối, gợi ý ----------
 $("#theme").onclick = () => {
   const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = t;
   try { localStorage.theme = t; } catch {}
 };
+// Gợi ý tìm chỉ hiện luân phiên trong ô tìm
 const HINTS = ["cạn lời", "deadline", "hóng drama", "mèo buồn", "xin lỗi", "đắc ý"];
-$("#hints").insertAdjacentHTML("beforeend", HINTS.map(h => `<button class="nav" data-h="${h}">${h[0].toUpperCase() + h.slice(1)}</button>`).join(""));
-$("#hints").onclick = e => { const b = e.target.closest(".nav"); if (b) { closeSide(); setQuery(b.dataset.h); } };
 let hintAt = 0;
 setInterval(() => { if (!document.hidden && document.activeElement !== $("#q")) $("#q").placeholder = "Thử: " + HINTS[++hintAt % HINTS.length]; }, 3000);
 
