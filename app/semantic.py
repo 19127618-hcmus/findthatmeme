@@ -2,7 +2,7 @@
 
 1. Câu tìm được tách thành các cụm có trong bảng nhóm nghĩa (app/meanings.py).
 2. Không cụm nào có trong bảng thì model nhỏ (app/model, chạy ngay trên máy chủ) đoán nhóm gần nhất.
-3. Tag của từng ảnh cũng được tách theo bảng đó; ảnh có tag cùng nhóm hoặc nhóm lân cận là ảnh gần nghĩa.
+3. Tag, tiêu đề, nhân vật của từng ảnh cũng được tách theo bảng đó; ảnh cùng nhóm hoặc nhóm lân cận là ảnh gần nghĩa.
 Không lưu gì trong DB, nên ảnh vừa `save` hoặc vừa sửa tag là tìm được ngay.
 """
 
@@ -14,9 +14,12 @@ from .db import fold, words
 SAME, NEIGHBOR = 1.0, 0.5   # tag cùng nhóm / tag ở nhóm lân cận với câu tìm
 PARTIAL = 0.8               # tag chỉ chứa cụm đó ("mèo buồn" chứa "buồn")
 STRONG = 1.1                # tag cảm xúc và tag admin gắn nói rõ nghĩa hơn từ khóa thường
+IN_TITLE = 0.9              # tiêu đề và nhân vật: nhờ đó "mèo giận" hiểu được ảnh chỉ nhắc mèo ở tiêu đề
+SUBJECTS = {"mèo", "chó"}   # nhóm chỉ con vật trong ảnh, không phải cảm xúc hay tình huống
 MIN_TAGS = 2                # ảnh chỉ dính nhóm lân cận qua từ khóa thường thì phải có ít nhất ngần này tag, một tag lẻ dễ là vô can
 # Từ đệm trong câu tìm, bỏ qua được
-FILLER = set("quá lắm vãi vl rất thật đang bị là và khi của con cái mặt vẻ kiểu ảnh hình meme cảm thấy một người này đó nhé à ạ".split())
+FILLER = set("quá lắm vãi vl rất thật đang bị là và khi của con cái mặt vẻ kiểu ảnh hình meme cảm thấy một người này đó nhé à ạ "
+             "rồi nha nhỉ nè thôi vậy luôn ơi cứ".split())
 
 
 class Table:
@@ -63,6 +66,33 @@ class Table:
         return {g: 1.0 if len(term) == len(toks) else PARTIAL
                 for term, groups in self.split(toks)[0] for g in groups}
 
+    def units(self, toks: tuple) -> list[tuple[tuple, set[str]]]:
+        """Câu tìm -> [(cụm, nhóm nghĩa)], bỏ từ đệm. Từ không có trong bảng thành một ý riêng với nhóm rỗng.
+        "con mèo đang ngủ" -> mèo, ngủ; "ngại quá" -> ngại; nhưng "bị đánh" giữ nguyên vì khác nghĩa với "đánh"."""
+        plain = fold(" ".join(toks)) == " ".join(toks)
+        terms = self.terms
+        if plain and not any(g for _, g in self.split(toks)[0]):  # gõ không dấu
+            terms = self.folded
+        out, i = [], 0
+        while i < len(toks):
+            for n in range(min(self.max_len, len(toks) - i), 0, -1):
+                # "chó cười" có sẵn trong bảng như một cách cười, nhưng ở câu tìm thì "chó" là một ý riêng
+                apart = n > 1 and not terms.get(toks[i:i + 1], set()).isdisjoint(SUBJECTS) and terms.get(toks[i + 1:i + n])
+                if toks[i:i + n] in terms and not apart:
+                    break
+            term = toks[i:i + n]
+            groups = terms.get(term, set())
+            short = tuple(w for w in term if w not in FILLER or w == "bị" and n > 1)
+            if short and groups and groups <= terms.get(short, set()):
+                term = short
+            if groups or short:
+                out.append((term, groups))
+            i += n
+        return out or [((w,), set()) for w in toks]
+
+    def related(self, mine: set[str]) -> set[str]:
+        return mine.union(*(self.near[g] for g in mine))
+
     def expand(self, groups) -> dict[str, float]:
         out = {n: NEIGHBOR for g in groups for n in self.near[g]}
         return out | {g: SAME for g in groups}
@@ -73,42 +103,15 @@ def table() -> Table:
     return Table()
 
 
-def understand(q: str, guess=None) -> tuple[list[dict[str, float]], list[str]]:
-    """Câu tìm -> (mỗi ý là {nhóm: trọng số}, các từ còn lại phải khớp chữ)."""
-    t, toks = table(), words(q)
-    found, rest = t.split(toks)
-    if not any(g for _, g in found) and " ".join(toks) == fold(q):  # gõ không dấu
-        found, rest = t.split(toks, t.folded)
-    ideas = [t.expand(g) for _, g in found if g]
-    rest = [w for w in rest if w not in FILLER]
-    if not ideas and toks and guess:
-        groups = guess(" ".join(toks))
-        if groups:
-            return [t.expand(groups)], []
-    return ideas, rest
-
-
-def rank(q: str, memes: list[dict], guess=None) -> dict[int, tuple[list[str], float]]:
-    """{id: (các tag gần nghĩa, độ gần 0..1)}, app/ranking.py dùng để xếp hạng. memes: dict có id, emotions, keywords_vi, user_tags."""
-    ideas, rest = understand(q, guess)
-    if not ideas:
-        return {}
-    t, out = table(), []
-    for m in memes:
-        tags = {k: 1.0 for k in m["keywords_vi"]} | {k: STRONG for k in m["emotions"] + m["user_tags"]}
-        total, hit, near = 0.0, 0, {}
-        for idea in ideas:
-            scores = {k: s for k, w in tags.items()
-                      if (s := w * max((idea.get(g, 0) * sure for g, sure in t.tag(k).items()), default=0))}
-            if scores and (max(scores.values()) >= NEIGHBOR * STRONG or len(scores) >= MIN_TAGS):
-                hit += 1
-                total += max(scores.values()) + 0.1 * min(sum(scores.values()), 5)
-                near |= {k: max(s, near.get(k, 0)) for k, s in scores.items()}
-        if hit:
-            text = set(fold(" ".join(tags)).split())
-            hit += sum(fold(w) in text for w in rest)
-            out.append((hit, total, m["id"], sorted(near, key=lambda k: -near[k])[:3]))
-    # Ưu tiên ảnh khớp đủ mọi ý ("mèo lo lắng"); không ảnh nào đủ thì lấy ảnh khớp được nhiều ý nhất
-    best = max((h for h, *_ in out), default=0)
-    top = len(ideas) * (STRONG + 0.5)  # điểm cao nhất có thể
-    return {i: (near, min(s / top, 1.0)) for h, s, i, near in out if h == best}
+def meaning(groups: set[str], m: dict) -> tuple[float, dict[str, float]]:
+    """(độ gần nghĩa 0..1, {tag: điểm}) giữa một ý trong câu tìm và ảnh m (dict từ db.row_to_dict)."""
+    t = table()
+    idea = t.expand(groups)
+    texts = {k: IN_TITLE for k in [m["title"] or "", *m["characters"]] if k}
+    tags = {k: 1.0 for k in m["keywords_vi"]} | {k: STRONG for k in m["emotions"] + m["user_tags"]}
+    scores = {k: s for k, w in (texts | tags).items()
+              if (s := w * max((idea.get(g, 0) * sure for g, sure in t.tag(k).items()), default=0))}
+    if not scores or max(scores.values()) < NEIGHBOR * STRONG and len(scores) < MIN_TAGS:
+        return 0.0, {}
+    total = max(scores.values()) + 0.1 * min(sum(scores.values()), 5)
+    return min(total / (STRONG + 0.5), 1.0), {k: v for k, v in scores.items() if k in tags}

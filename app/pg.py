@@ -6,7 +6,10 @@ nhiều câu lệnh "được cả hoặc không" thì dùng batch().
 
 import atexit
 import sqlite3
+import time
+from contextlib import nullcontext
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from weakref import WeakKeyDictionary
 
 import psycopg
 from psycopg_pool import ConnectionPool, PoolTimeout
@@ -54,21 +57,35 @@ def _clean_url(url: str) -> str:
     return urlunsplit(u._replace(query=urlencode([(k, v) for k, v in parse_qsl(u.query) if k not in ("supa", "pgbouncer")])))
 
 
+CHECK_AFTER = 5     # giây: kết nối vừa dùng xong thì khỏi hỏi thăm lại, đỡ một lượt mạng mỗi câu lệnh
+_last_used: WeakKeyDictionary = WeakKeyDictionary()
+
+
+def _check(c: psycopg.Connection) -> None:
+    """Kết nối nằm không lâu có thể đã bị pooler đóng. Dùng time.time() vì Vercel có thể đóng băng máy chủ giữa hai request."""
+    if time.time() - _last_used.get(c, 0) > CHECK_AFTER:
+        ConnectionPool.check_connection(c)
+
+
 class PgConnection:
     kind = "pg"
 
     def __init__(self, url: str):
         # prepare_threshold=None: pooler của Supabase (cổng 6543) không hỗ trợ prepared statement
+        # autocommit: câu lệnh đơn khỏi tốn thêm lượt mạng cho BEGIN và COMMIT
         self._pool = ConnectionPool(_clean_url(url), min_size=0, max_size=6, timeout=15, max_idle=60, open=True,
-                                    check=ConnectionPool.check_connection,
-                                    kwargs={"prepare_threshold": None, "row_factory": _row_factory, "connect_timeout": 10})
+                                    check=_check,
+                                    kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": _row_factory, "connect_timeout": 10})
         atexit.register(self._pool.close)
 
     def batch(self, stmts) -> list[Result]:
         """Chạy các (sql, params) trong một giao dịch."""
         try:
-            with self._pool.connection() as c:  # tự commit khi xong, rollback khi lỗi
-                return [Result(c.execute(translate(sql), params)) for sql, params in stmts]
+            with self._pool.connection() as c:
+                with c.transaction() if len(stmts) > 1 else nullcontext():  # commit khi xong, rollback khi lỗi
+                    out = [Result(c.execute(translate(sql), params)) for sql, params in stmts]
+                _last_used[c] = time.time()
+                return out
         except PoolTimeout as e:
             raise sqlite3.OperationalError("Không kết nối được Supabase: kiểm tra SUPABASE_DB_URL, "
                                            "hoặc project đang bị tạm dừng (mở dashboard để bật lại)") from e

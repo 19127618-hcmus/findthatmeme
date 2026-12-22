@@ -6,9 +6,9 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from . import config, storage
 
-from . import config, imghash, storage
+# Pillow, numpy (và imghash dùng chúng) chỉ được import bên trong hàm: xem và tìm kiếm không cần, đỡ RAM và khởi động nhanh hơn
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS memes (
@@ -135,6 +135,7 @@ def init(conn) -> None:
 
 
 def image_size(data: bytes) -> tuple[int, int] | tuple[None, None]:
+    from PIL import Image, ImageOps
     try:
         with Image.open(io.BytesIO(data)) as im:
             return (ImageOps.exif_transpose(im) or im).size
@@ -144,6 +145,9 @@ def image_size(data: bytes) -> tuple[int, int] | tuple[None, None]:
 
 def find_duplicates(conn, data: bytes) -> dict:
     """Kiểm tra trùng cho ảnh mới. Trả về {"exact": id|None, "similar": [(id, distance)], "hashes": (ph, dh)}."""
+    from PIL import Image
+
+    from . import imghash
     digest = hashlib.sha256(data).hexdigest()
     cands = imghash.compute_with_mirror(Image.open(io.BytesIO(data)))
     rows = conn.execute("SELECT id, sha256, phash, dhash FROM memes").fetchall()
@@ -192,6 +196,7 @@ def note_pairs(conn, pairs) -> None:
 
 def scan_duplicates(conn) -> int:
     """So mọi cặp ảnh trong kho, ghi cặp mới vào sổ. Trả về số cặp mới."""
+    from . import imghash
     rows = conn.execute("SELECT id, phash, dhash FROM memes WHERE phash IS NOT NULL ORDER BY id").fetchall()
     known = {(r["a_id"], r["b_id"]) for r in conn.execute("SELECT a_id, b_id FROM dup_pairs")}
     items = [(r["id"], int(r["phash"], 16), int(r["dhash"], 16)) for r in rows]
@@ -206,12 +211,13 @@ def scan_duplicates(conn) -> int:
 
 
 def open_pairs(conn) -> list[dict]:
+    from . import imghash
     pairs = conn.execute("SELECT * FROM dup_pairs WHERE status='open' ORDER BY distance, a_id").fetchall()
     ids = sorted({i for p in pairs for i in (p["a_id"], p["b_id"])})
     if not ids:
         return []
-    rows = conn.execute(f"SELECT * FROM memes WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
-    memes = {r["id"]: row_to_dict(r) for r in rows}
+    rows = conn.execute(f"SELECT {CARD_COLUMNS} FROM memes m WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
+    memes = {r["id"]: card(row_to_dict(r)) for r in rows}
     return [{"distance": p["distance"], "level": imghash.level(p["distance"]), "a": memes[p["a_id"]], "b": memes[p["b_id"]]}
             for p in pairs if p["a_id"] in memes and p["b_id"] in memes]
 
@@ -230,6 +236,7 @@ TAG_COLUMNS = ("title", "description", "ocr_text", "template", "category", "lang
 
 def merge_duplicate(conn, keep: int, drop: int) -> bool:
     """Giữ một ảnh, xoá ảnh kia. Ảnh giữ lại nhận dữ liệu phân tích (nếu nó chưa có) và tag thủ công của ảnh bị xoá."""
+    from . import imghash
     k, d = (conn.execute("SELECT * FROM memes WHERE id=?", (i,)).fetchone() for i in (keep, drop))
     if not k or not d or keep == drop:
         return False
@@ -246,6 +253,21 @@ def merge_duplicate(conn, keep: int, drop: int) -> bool:
     ])
     reindex(conn, keep)
     return delete_meme(conn, drop)
+
+
+# Danh sách ảnh chỉ lấy và trả về những gì thẻ ảnh trên web cần; bấm vào ảnh thì web gọi /api/memes/{id} lấy đủ
+CARD_COLUMNS = ", ".join("m." + c for c in ("id", "filename", "blob_url", "title", "keywords_vi", "user_tags", "status",
+                                            "approved", "verified", "width", "height"))
+# Thêm các cột mà app/ranking.py chấm điểm
+SEARCH_COLUMNS = CARD_COLUMNS + "".join(", m." + c for c in ("description", "ocr_text", "template", "category", "characters",
+                                                             "emotions", "keywords_en", "use_cases"))
+CARD_FIELDS = ("id", "url", "title", "user_tags", "status", "approved", "verified", "width", "height", "near")
+CARD_KEYWORDS = 10
+
+
+def card(m: dict) -> dict:
+    """Rút gọn dict từ row_to_dict cho danh sách."""
+    return {k: m[k] for k in CARD_FIELDS if k in m} | {"keywords_vi": m["keywords_vi"][:CARD_KEYWORDS]}
 
 
 def row_to_dict(row) -> dict:
@@ -313,30 +335,26 @@ def save_analysis(conn, meme_id: int, r: dict) -> None:
     reindex(conn, meme_id)
 
 
-# Hai kiểu đặt dấu thanh: "hoà" và "hòa" là một
-_TONES = [(v + t, u + w) for v, w, marks in (("o", "a", "àáảãạ"), ("o", "e", "èéẻẽẹ"), ("u", "y", "ỳýỷỹỵ"))
-          for t, u in zip(marks, {"o": "òóỏõọ", "u": "ùúủũụ"}[v])]
-
-
-def tone_variants(q: str) -> tuple[str, str]:
-    new = old = q
-    for a, b in _TONES:
-        new, old = new.replace(b, a), old.replace(a, b)
-    return new, old
+# Hai kiểu đặt dấu thanh: "hoà" và "hòa" là một, đưa hết về "hoà"
+_TONES = {u + w: v + t for v, w, marks in (("o", "a", "àáảãạ"), ("o", "e", "èéẻẽẹ"), ("u", "y", "ỳýỷỹỵ"))
+          for t, u in zip(marks, {"o": "òóỏõọ", "u": "ùúủũụ"}[v])}
+_TONE_RE = re.compile("|".join(_TONES))
+_WORD_RE = re.compile(r"[^\W_]+")
 
 
 def words(s: str) -> tuple[str, ...]:
     """Viết thường, giữ dấu, thống nhất cách đặt dấu thanh (hoà = hòa)."""
-    return tuple(re.findall(r"[^\W_]+", tone_variants(unicodedata.normalize("NFC", s.lower()))[0]))
+    return tuple(_WORD_RE.findall(_TONE_RE.sub(lambda m: _TONES[m[0]], unicodedata.normalize("NFC", s.lower()))))
 
 
-def search_sql(conn, q: str) -> tuple[str, str, list] | None:
-    """(FROM, WHERE, tham số) lọc ảnh khớp câu tìm; None nếu q không có chữ nào. Thứ tự do app/ranking.py chấm.
-    Mọi từ đều phải khớp. Từ ngắn (vd "hả", "ủa") khớp chính xác; từ dài khớp tiền tố, tránh "ha" khớp cả "hàng", "hành"..."""
+def search_sql(conn, q: str) -> tuple[str, list] | None:
+    """(điều kiện, tham số) lọc thô ảnh (bảng m) có ít nhất một từ trong câu tìm; None nếu q không có chữ nào.
+    app/ranking.py mới quyết định ảnh nào thật sự khớp. Từ ngắn khớp nguyên từ, từ dài khớp cả tiền tố."""
     terms = fold(q).split()
     if not terms:
         return None
-    source = "memes_fts f JOIN memes m ON m.id = f.rowid"
     if conn.kind == "pg":
-        return source, "f.doc @@ to_tsquery('simple', ?)", [" & ".join(f"{w}:*" if len(w) >= 3 else w for w in terms)]
-    return source, "memes_fts MATCH ?", [" ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in terms)]
+        match, query = "doc @@ to_tsquery('simple', ?)", " | ".join(f"{w}:*" if len(w) >= 3 else w for w in terms)
+    else:
+        match, query = "memes_fts MATCH ?", " OR ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in terms)
+    return f"m.id IN (SELECT rowid FROM memes_fts WHERE {match})", [query]

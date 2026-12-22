@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sqlite3
 import threading
@@ -7,10 +8,9 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from PIL.Image import DecompressionBombError
 from pydantic import BaseModel
 
-from . import auth, config, db, imghash, ranking
+from . import auth, config, db, ranking, semantic
 
 MAX_FILES_PER_UPLOAD = 30
 
@@ -144,10 +144,13 @@ def _brief(meme_id: int) -> dict:
 
 
 def _upload_one(f: UploadFile, force: bool, approved: int, user: dict) -> dict:
+    from PIL.Image import DecompressionBombError
+
+    from . import imghash
     ext = Path(f.filename or "").suffix.lower()
     if ext not in config.ALLOWED:
         return {"name": f.filename, "error": "Định dạng không hỗ trợ"}
-    data = f.file.read()
+    data = f.file.read(config.MAX_BYTES + 1)
     if len(data) > config.MAX_BYTES:
         return {"name": f.filename, "error": f"File quá lớn (>{config.MAX_BYTES // 1024 // 1024}MB)"}
     with lock:
@@ -180,7 +183,7 @@ ADMIN_FILTERS = {
 @app.get("/api/memes")
 def search(q: str = "", category: str = "", review: str = "", mine: str = "", smart: str = "",
            limit: int = 60, offset: int = 0, user=Depends(current_user)):
-    """Có q: xếp theo điểm của app/ranking.py. smart=1: thêm cả ảnh gần nghĩa (kèm "near" = các tag gần nghĩa)."""
+    """Trả về danh sách rút gọn (db.card). Có q: xếp theo điểm của app/ranking.py. smart=1: thêm cả ảnh gần nghĩa (kèm "near" = các tag gần nghĩa)."""
     limit, offset = max(1, min(limit, 200)), max(0, offset)
     clause, params = visible_sql(user)
     where = [clause]
@@ -194,30 +197,35 @@ def search(q: str = "", category: str = "", review: str = "", mine: str = "", sm
         params.append(user["id"])
     found = db.search_sql(conn, q)
     if found:
-        return _ranked_search(q, found, where, params, smart in ("1", "true"))[offset:offset + limit]
+        ranked = _ranked_search(q, found, where, params, smart in ("1", "true"))
+        return [db.card(m) for m in ranked[offset:offset + limit]]
     # Không có câu tìm: ảnh đã có tag lên trước, ảnh chưa có tag xuống cuối; trong mỗi nhóm mới nhất trước
     with lock:
-        rows = conn.execute(f"SELECT m.* FROM memes m WHERE {' AND '.join(where)} "
+        rows = conn.execute(f"SELECT {db.CARD_COLUMNS} FROM memes m WHERE {' AND '.join(where)} "
                             "ORDER BY (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
-    return [db.row_to_dict(r) for r in rows]
+    return [db.card(db.row_to_dict(r)) for r in rows]
+
+
+def rank_memes(q: str, memes: list[dict], smart: bool, everything=None) -> list[dict]:
+    if not smart:
+        return ranking.search(q, memes, everything=everything)
+    from . import guess  # guess kéo theo model, chỉ nạp khi có người bấm "Tìm nâng cao"
+    return ranking.search(q, memes, True, lambda text: guess.groups(text, semantic.table()))
 
 
 def _ranked_search(q: str, found: tuple, where: list[str], params: list, smart: bool) -> list[dict]:
     """where/params là bộ lọc quyền xem, danh mục, tab: áp dụng cho cả ảnh khớp từ khóa lẫn ảnh gần nghĩa."""
-    source, match, match_params = found
+    match, match_params = found
     cond = " AND ".join(where)
-    with lock:
-        rows = conn.execute(f"SELECT m.* FROM {source} WHERE {match} AND {cond}", match_params + params).fetchall()
-        everything = conn.execute(f"SELECT m.* FROM memes m WHERE {cond}", params).fetchall() if smart else []
-    memes = [db.row_to_dict(r) for r in rows]
-    if not smart:
-        return ranking.order(q, memes)
-    from . import guess, semantic  # guess kéo theo model, chỉ nạp khi có người bấm "Tìm nâng cao"
-    exact = {m["id"] for m in memes}
-    pool = [db.row_to_dict(r) for r in everything]
-    sense = semantic.rank(q, pool, lambda text: guess.groups(text, semantic.table()))
-    memes += [m | {"near": sense[m["id"]][0]} for m in pool if m["id"] in sense and m["id"] not in exact]
-    return ranking.order(q, memes, {i: s for i, (_, s) in sense.items()})
+
+    def fetch(extra: str = "", extra_params: list = []) -> list[dict]:
+        with lock:
+            rows = conn.execute(f"SELECT {db.SEARCH_COLUMNS} FROM memes m WHERE {cond}{extra}", params + extra_params).fetchall()
+        return [db.row_to_dict(r) for r in rows]
+
+    if smart:
+        return rank_memes(q, fetch(), True)
+    return rank_memes(q, fetch(f" AND {match}", match_params), False, everything=fetch)  # quá ít ảnh khớp chữ thì mới lấy cả kho
 
 
 @app.get("/api/review-counts")
@@ -347,18 +355,27 @@ BRAND_FILES = {
 }
 
 
+CDN = "s-maxage=31536000"
+
+
 def _brand_route(name: str, media_type: str) -> None:
     @app.api_route(f"/{name}", methods=["GET", "HEAD"], include_in_schema=False)
     def brand_file():
         return FileResponse(config.ROOT / "static" / name, media_type=media_type,
-                            headers={"Cache-Control": "public, max-age=86400"})
+                            headers={"Cache-Control": f"public, max-age=86400, {CDN}"})
 
 
 for _name, _type in BRAND_FILES.items():
     _brand_route(_name, _type)
 
 
+# ETag theo nội dung: ngày sửa file trên Vercel luôn là một hằng số, dùng ETag mặc định thì hai bản cùng cỡ bị coi là một
+INDEX = config.ROOT / "static" / "index.html"
+INDEX_ETAG = f'"{hashlib.sha256(INDEX.read_bytes()).hexdigest()[:32]}"' if config.ON_VERCEL else None
+
+
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def index():
-    # no-cache: trình duyệt luôn hỏi lại, để bản deploy mới hiện ngay
-    return FileResponse(config.ROOT / "static" / "index.html", headers={"Cache-Control": "no-cache"})
+    # Trình duyệt luôn hỏi lại để bản deploy mới hiện ngay; CDN của Vercel giữ sẵn (tự xoá khi deploy) nên khỏi đánh thức Python
+    headers = {"Cache-Control": f"public, max-age=0, must-revalidate, {CDN}"}
+    return FileResponse(INDEX, headers=headers | ({"ETag": INDEX_ETAG} if INDEX_ETAG else {}))
