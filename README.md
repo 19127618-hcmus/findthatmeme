@@ -3,7 +3,7 @@
 Web lưu trữ và tìm kiếm meme: gõ "meo buon" vẫn ra "mèo buồn", tự phát hiện ảnh trùng khi tải lên.
 
 ```
-Người dùng ──> Web trên Vercel ──> Turso (dữ liệu) + Vercel Blob (ảnh)
+Người dùng ──> Web trên Vercel ──> Supabase (Postgres + Storage ảnh)
                                         ▲
 Máy của bạn: Claude Code ───────────────┘  thỉnh thoảng phân tích ảnh chưa có dữ liệu
 ```
@@ -11,15 +11,18 @@ Máy của bạn: Claude Code ───────────────┘  
 Web không gọi model AI nào. Ảnh mới nằm ở trạng thái "Chưa phân tích" cho đến khi bạn chạy phân tích ở máy local.
 
 ## Đưa lên Vercel (làm một lần)
-1. **Turso**: tạo database tại https://app.turso.tech, vùng **Tokyo** (`aws-ap-northeast-1`), loại **libSQL**
-   (không chọn engine "Turso Database" bản beta vì nó không có FTS5). Lấy Database URL và tạo token đọc-ghi.
-2. **Vercel**: *Add New → Project*, import repo GitHub này, đặt *Project Name* là `findthatmeme`. Trước khi deploy, thêm Environment Variables:
-   `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, và `ALLOW_REGISTER=0` nếu không muốn người lạ tạo tài khoản.
-3. **Blob**: trong project Vercel → *Storage* → tạo Blob store kiểu **Public**, nối vào project, tích
-   *Add a read-write token env var to this connection*.
-4. Trên máy local, điền `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `BLOB_READ_WRITE_TOKEN` vào `.env` (mẫu: `.env.example`).
-5. Đẩy kho hiện có lên (gồm cả tài khoản admin; bị ngắt thì chạy lại): `.venv/bin/python -m tools.push_cloud`
-6. Trên Vercel bấm *Redeploy* để web nhận Blob store.
+1. **Supabase**: tạo project tại https://supabase.com/dashboard, vùng **Singapore** (gần web nhất, xem `vercel.json`). Lấy 3 giá trị:
+   - `SUPABASE_DB_URL`: nút *Connect* → **Transaction pooler** (cổng 6543), thay mật khẩu database vào.
+     Mật khẩu có ký tự đặc biệt thì phải mã hoá kiểu URL (`@` → `%40`, `#` → `%23`), nên tạo mật khẩu chỉ gồm chữ và số.
+   - `SUPABASE_URL`: dạng `https://<project-ref>.supabase.co`.
+   - `SUPABASE_SECRET_KEY`: *Settings → API Keys → Secret key* (`sb_secret_...`). Key này có toàn quyền, không để lộ.
+2. Trên máy local, điền 3 giá trị đó vào `.env` (mẫu: `.env.example`).
+3. Đẩy kho hiện có lên (tự tạo bảng, bucket, chép ảnh và tài khoản admin; bị ngắt thì chạy lại):
+   `.venv/bin/python -m tools.push_cloud`
+4. **Vercel**: *Add New → Project*, import repo này, đặt *Project Name* là `findthatmeme`, thêm 3 biến trên vào
+   Environment Variables (và `ALLOW_REGISTER=0` nếu không muốn người lạ tạo tài khoản), rồi *Deploy*.
+
+Gói miễn phí của Supabase có thể tạm dừng project ít hoạt động trong 7 ngày; mở dashboard Supabase để bật lại.
 
 Từ đó mỗi lần push lên `main` là Vercel tự deploy.
 
@@ -32,4 +35,4 @@ Mỗi ảnh có SHA-256 và hai perceptual hash, nên ảnh bị nén lại, đ�
 Cặp nghi trùng được ghi vào sổ; admin xem ở tab "🔁 Nghi trùng" để giữ một ảnh hoặc đánh dấu là khác nhau.
 
 ## Chạy web ở máy local
-`./run.sh` → http://localhost:8000. Không có `TURSO_DATABASE_URL` trong `.env` thì dùng `data/` (SQLite) như cũ.
+`./run.sh` → http://localhost:8000. Không có `SUPABASE_DB_URL` trong `.env` thì dùng `data/` (SQLite) như cũ.

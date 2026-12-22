@@ -1,5 +1,5 @@
 """Công cụ dòng lệnh để Claude (Claude Code) nhập ảnh, phân tích ảnh chưa có dữ liệu và xử lý ảnh trùng.
-Làm việc trên kho cloud nếu .env có TURSO_DATABASE_URL, không thì trên data/ ở máy local.
+Làm việc trên kho cloud nếu .env có SUPABASE_DB_URL, không thì trên data/ ở máy local.
 
     .venv/bin/python -m tools.memes stats
     .venv/bin/python -m tools.memes inbox            # nhập ảnh từ inbox/ vào kho (status=review)
@@ -48,7 +48,7 @@ def cmd_stats():
         COUNT(CASE WHEN approved=0 THEN 1 END) waiting,
         (SELECT COUNT(*) FROM dup_pairs WHERE status='open') dupes FROM memes""").fetchone()
     inbox = [p for p in INBOX.iterdir() if p.suffix.lower() in ALLOWED] if INBOX.exists() else []
-    print(f"Kho: {'CLOUD (Turso + Vercel Blob)' if config.CLOUD else 'LOCAL (data/)'}")
+    print(f"Kho: {'CLOUD (Supabase)' if config.CLOUD else 'LOCAL (data/)'}")
     print(f"Tổng: {r['total']} | đã có dữ liệu: {r['done']} | chưa phân tích: {r['total'] - r['done']} | "
           f"chờ admin duyệt: {r['waiting']} | cặp nghi trùng chưa xử lý: {r['dupes']} | ảnh trong inbox/: {len(inbox)}")
 
@@ -156,7 +156,7 @@ def cmd_merge(keep, drop):
     print(f"Đã giữ #{keep}, xoá #{drop}" if ok else "Không tìm thấy một trong hai ảnh")
 
 
-def cmd_todo(limit="-1"):
+def cmd_todo(limit="1000000"):
     rows = conn.execute("SELECT id, filename, blob_url, original_name, user_tags FROM memes WHERE status != 'done'"
                         " ORDER BY id LIMIT ?", (int(limit),)).fetchall()
     if not rows:

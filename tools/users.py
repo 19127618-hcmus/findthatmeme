@@ -23,7 +23,7 @@ def ask_password() -> str:
 
 
 def cmd_create_admin(username):
-    if conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+    if conn.execute("SELECT 1 FROM users WHERE lower(username)=lower(?)", (username,)).fetchone():
         sys.exit(f"'{username}' đã tồn tại – dùng set-role để nâng quyền")
     pw = ask_password()
     err = auth.validate(username, pw)
@@ -42,19 +42,19 @@ def cmd_list():
 def cmd_set_role(username, role):
     if role not in ("admin", "user"):
         sys.exit("role phải là admin hoặc user")
-    n = conn.execute("UPDATE users SET role=? WHERE username=?", (role, username)).rowcount
+    n = conn.execute("UPDATE users SET role=? WHERE lower(username)=lower(?)", (role, username)).rowcount
     conn.commit()
     print(f"Đã đổi '{username}' thành {role}" if n else f"Không có user '{username}'")
 
 
 def cmd_reset_password(username):
-    if not conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+    if not conn.execute("SELECT 1 FROM users WHERE lower(username)=lower(?)", (username,)).fetchone():
         sys.exit(f"Không có user '{username}'")
     pw = ask_password()
     if len(pw) < 8:
         sys.exit("Mật khẩu tối thiểu 8 ký tự")
-    conn.execute("UPDATE users SET password_hash=? WHERE username=?", (auth.hash_password(pw), username))
-    conn.execute("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username=?)", (username,))
+    conn.execute("UPDATE users SET password_hash=? WHERE lower(username)=lower(?)", (auth.hash_password(pw), username))
+    conn.execute("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE lower(username)=lower(?))", (username,))
     conn.commit()
     print(f"Đã đặt lại mật khẩu và đăng xuất mọi phiên của '{username}'")
 

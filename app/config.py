@@ -1,7 +1,7 @@
 """Cấu hình chung. Hai chế độ:
 
 - local: SQLite `data/memes.db` + ảnh trong `data/uploads/`
-- cloud: Turso (DB) + Vercel Blob (ảnh) - khi có TURSO_DATABASE_URL trong môi trường hoặc `.env`.
+- cloud: Supabase (Postgres + Storage) - khi có SUPABASE_DB_URL trong môi trường hoặc `.env`.
   Web trên Vercel và CLI trên máy local cùng trỏ vào một kho cloud này.
 """
 
@@ -25,11 +25,15 @@ def _load_env() -> None:
 _load_env()
 
 ON_VERCEL = bool(os.environ.get("VERCEL"))
-TURSO_URL = os.environ.get("TURSO_DATABASE_URL", "").strip()
-TURSO_TOKEN = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
-CLOUD = bool(TURSO_URL)
-if ON_VERCEL and not CLOUD:
-    raise RuntimeError("Thiếu TURSO_DATABASE_URL / TURSO_AUTH_TOKEN trong Environment Variables của Vercel")
+SUPABASE_DB_URL = os.environ.get("SUPABASE_DB_URL", "").strip()
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_KEY = os.environ.get("SUPABASE_SECRET_KEY", "").strip()
+CLOUD = bool(SUPABASE_DB_URL)
+if CLOUD or ON_VERCEL:
+    missing = [k for k, v in {"SUPABASE_DB_URL": SUPABASE_DB_URL, "SUPABASE_URL": SUPABASE_URL,
+                              "SUPABASE_SECRET_KEY": SUPABASE_KEY}.items() if not v]
+    if missing:
+        raise RuntimeError(f"Thiếu biến môi trường: {', '.join(missing)} (xem README.md)")
 
 DATA_DIR = Path(os.environ.get("MEME_DATA_DIR") or ROOT / "data")
 UPLOAD_DIR = DATA_DIR / "uploads"  # cloud: chỉ là bản cache/backup trên máy local

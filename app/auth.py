@@ -61,10 +61,11 @@ def validate(username: str, password: str) -> str | None:
 
 
 def create_user(conn, username: str, password: str, role: str = "user") -> int:
-    cur = conn.execute("INSERT INTO users(username, password_hash, role) VALUES (?,?,?)",
+    cur = conn.execute("INSERT INTO users(username, password_hash, role) VALUES (?,?,?) RETURNING id",
                        (username, hash_password(password), role))
+    uid = cur.fetchone()["id"]
     conn.commit()
-    return cur.lastrowid
+    return uid
 
 
 def _token_hash(token: str) -> str:

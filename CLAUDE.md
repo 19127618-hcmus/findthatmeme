@@ -1,18 +1,20 @@
 # FindThatMeme
 
-Website lưu trữ và tìm kiếm meme (FastAPI). Web chạy trên **Vercel**; DB ở **Turso** (libSQL, FTS5), ảnh ở **Vercel Blob**.
+Website lưu trữ và tìm kiếm meme (FastAPI). Web chạy trên **Vercel**; DB (Postgres) và ảnh (Storage, bucket `memes`) ở **Supabase**.
 Web KHÔNG tự phân tích ảnh và không dùng API key của model nào. **Thỉnh thoảng Claude Code chạy ở máy này để phân tích
 những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì bỏ qua), nhập ảnh từ `inbox/`, và xử lý ảnh trùng.**
 
 ## Cấu trúc
 - `app/main.py` – API + phục vụ web (`/`); Vercel tự nhận `app` ở đây. Chạy local: `./run.sh` → http://127.0.0.1:8000
-- `app/config.py` – chọn chế độ: có `TURSO_DATABASE_URL` → cloud; không có → local (`data/memes.db` + `data/uploads/`)
-- `app/db.py` – schema, tìm kiếm không dấu, sổ ảnh trùng · `app/turso.py` – kết nối Turso qua HTTP · `app/storage.py` – lưu ảnh
+- `app/config.py` – chọn chế độ: có `SUPABASE_DB_URL` → cloud; không có → local (`data/memes.db` + `data/uploads/`)
+- `app/db.py` – schema, tìm kiếm không dấu, sổ ảnh trùng · `app/pg.py` – kết nối Postgres, dịch cú pháp SQLite · `app/storage.py` – lưu ảnh
 - `app/tagger.py` – danh mục (`CATEGORIES`) và chuẩn hoá JSON tag
 - `tools/memes.py` – CLI cho Claude · `tools/push_cloud.py` – đẩy kho local lên cloud lần đầu
 - `data/uploads/` – ở chế độ cloud chỉ là cache/backup, CLI tự tải ảnh còn thiếu về · `inbox/` – nơi người dùng thả ảnh thủ công
 - `.env` – chứa token: **không đọc, không in nội dung file này ra**; chỉ sửa đúng dòng cần sửa bằng `sed`
-- Giao dịch nhiều câu lệnh phải dùng `conn.batch([...])`: trên Turso mỗi `execute()` tự commit riêng.
+- SQL viết theo cú pháp SQLite nhưng phải chạy được cả trên Postgres (`RETURNING id`, `ON CONFLICT`, không `INSERT OR ...`).
+- Giao dịch nhiều câu lệnh phải dùng `conn.batch([...])`: trên Postgres mỗi `execute()` tự commit riêng.
+- Bảng mới trên Supabase phải bật RLS (danh sách trong `FTS_PG`, `app/db.py`), nếu không API công khai của Supabase đọc được.
 
 ## Trạng thái meme
 | status | Nghĩa |
@@ -51,7 +53,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   (reject xoá hẳn ảnh). Từ chối ảnh vi phạm (nội dung khiêu dâm thật, bạo lực thật, thông tin cá nhân người khác...),
   ảnh nsfw dạng chửi tục hài hước thì hỏi người dùng nếu chưa có quy định.
 - `ALLOW_REGISTER=0` (Environment Variables trên Vercel) để đóng đăng ký công khai.
-- URL ảnh trên Blob là công khai: ai biết đúng URL (tên là 16 ký tự hash, khó đoán) thì xem được cả ảnh chưa duyệt.
+- URL ảnh trên Supabase Storage là công khai: ai biết đúng URL (tên là 16 ký tự hash, khó đoán) thì xem được cả ảnh chưa duyệt.
 
 ## Chống trùng ảnh (`app/imghash.py`)
 - Trùng y hệt (SHA-256) → luôn chặn. Perceptual hash (pHash + dHash, có so cả bản lật ngang):
@@ -100,7 +102,7 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Meme có nhiều cách hiểu phổ biến → đưa từ khóa cho cả các cách hiểu đó.
 
 ## Ghi chú
-- Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Turso (`db.init`).
+- Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.
 - Tag thủ công của người dùng (`user_tags`) không bao giờ bị ghi đè khi `save`.
 - Bấm "Yêu cầu phân tích lại" trên web đưa ảnh về `review`, lần chạy local sau `todo` sẽ liệt kê nó.

@@ -238,13 +238,13 @@ $("#grid").onclick = async e => {
 
 // Ảnh hiện trên lưới được cache không kèm header CORS; thêm tham số để trình duyệt tải bản riêng cho canvas
 const corsUrl = url => url.startsWith("http") ? url + "?cors=1" : url;
-const downloadUrl = url => url.startsWith("http") ? url + "?download=1" : url;
+const downloadUrl = url => url.startsWith("http") ? url + "?download=" : url;
 
 // Copy ảnh vào clipboard dạng PNG (định dạng duy nhất mọi trình duyệt hỗ trợ) để dán thẳng vào chat
 async function copyImage(url, btn) {
   const toPng = async () => {
     const img = new Image();
-    img.crossOrigin = "anonymous";  // ảnh nằm ở domain Vercel Blob, thiếu dòng này thì canvas không xuất được PNG
+    img.crossOrigin = "anonymous";  // ảnh nằm ở domain Supabase, thiếu dòng này thì canvas không xuất được PNG
     img.src = corsUrl(url);
     await img.decode();
     const c = document.createElement("canvas");

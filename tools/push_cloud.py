@@ -1,12 +1,11 @@
-"""Đẩy kho local (data/) lên cloud lần đầu: tài khoản + meme -> Turso, ảnh -> Vercel Blob.
+"""Đẩy kho local (data/) lên cloud lần đầu: tài khoản + meme -> Postgres, ảnh -> Storage của Supabase.
 
     .venv/bin/python -m tools.push_cloud
 
-Cần TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, BLOB_READ_WRITE_TOKEN trong .env. Bị ngắt giữa chừng thì chạy lại:
+Cần SUPABASE_DB_URL, SUPABASE_URL, SUPABASE_SECRET_KEY trong .env. Bị ngắt giữa chừng thì chạy lại:
 ảnh đã lên rồi được bỏ qua. Không sửa/xoá gì trong data/ và không ghi đè dữ liệu đã có trên cloud.
 """
 
-import os
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -14,13 +13,14 @@ from app import config, db, storage
 
 
 def main() -> None:
-    if not config.CLOUD or not os.environ.get("BLOB_READ_WRITE_TOKEN"):
-        sys.exit("Thiếu TURSO_DATABASE_URL / TURSO_AUTH_TOKEN / BLOB_READ_WRITE_TOKEN trong .env")
+    if not config.CLOUD:
+        sys.exit("Thiếu SUPABASE_DB_URL / SUPABASE_URL / SUPABASE_SECRET_KEY trong .env")
     if not (config.DATA_DIR / "memes.db").exists():
         sys.exit("Không thấy data/memes.db")
     src = db.connect_local()
     db.init(src)
     dst = db.connect()
+    storage.create_bucket()
 
     cloud = {r["sha256"]: r["id"] for r in dst.execute("SELECT id, sha256 FROM memes")}
     used_ids = set(cloud.values())
@@ -53,6 +53,8 @@ def main() -> None:
     pairs = [dict(p) for p in src.execute("SELECT * FROM dup_pairs")]
     for p in pairs:
         insert(dst, "dup_pairs", p)
+    for t in ("users", "memes"):  # id tự tăng phải chạy tiếp sau id lớn nhất vừa chép lên
+        dst.execute(f"SELECT setval(pg_get_serial_sequence('{t}', 'id'), (SELECT COALESCE(MAX(id), 1) FROM {t}))")
     total = dst.execute("SELECT COUNT(*) n FROM memes").fetchone()["n"]
     print(f"Xong. Cloud có {total} meme.")
     if failed:
@@ -60,7 +62,8 @@ def main() -> None:
 
 
 def insert(dst, table: str, row: dict) -> None:
-    dst.execute(f"INSERT OR IGNORE INTO {table}({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+    dst.execute(f"INSERT INTO {table}({', '.join(row)}) VALUES ({', '.join('?' * len(row))})"
+                " ON CONFLICT DO NOTHING", list(row.values()))
 
 
 def push_one(dst, row: dict) -> None:
@@ -68,7 +71,7 @@ def push_one(dst, row: dict) -> None:
     row["blob_url"] = storage.put(row["filename"], (config.UPLOAD_DIR / row["filename"]).read_bytes())
     cols = ", ".join(row)
     dst.batch([(f"INSERT INTO memes({cols}) VALUES ({', '.join('?' * len(row))})", list(row.values())),
-               db.fts_insert(row)])
+               db.fts_insert(dst, row)])
 
 
 if __name__ == "__main__":

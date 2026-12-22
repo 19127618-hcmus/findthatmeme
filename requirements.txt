@@ -4,4 +4,4 @@ pillow
 python-multipart
 httpx
 numpy
-vercel-blob>=0.6.5
+psycopg[binary,pool]>=3.3

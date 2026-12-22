@@ -16,7 +16,7 @@ MAX_FILES_PER_UPLOAD = 30
 
 app = FastAPI(title="FindThatMeme")
 conn = db.connect()
-# SQLite: một connection dùng chung giữa các thread nên phải khoá. Turso: mỗi câu lệnh là một request HTTP độc lập.
+# SQLite: một connection dùng chung giữa các thread nên phải khoá. Supabase: dùng pool, mỗi câu lệnh một kết nối riêng.
 lock = nullcontext() if config.CLOUD else threading.Lock()
 
 
@@ -80,7 +80,7 @@ def register(body: Credentials, request: Request, response: Response):
     if err:
         raise HTTPException(400, err)
     with lock:
-        if conn.execute("SELECT 1 FROM users WHERE username = ?", (body.username,)).fetchone():
+        if conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (body.username,)).fetchone():
             raise HTTPException(409, "Tên đăng nhập đã có người dùng")
         uid = auth.create_user(conn, body.username, body.password)
         _set_cookie(request, response, auth.create_session(conn, uid))
@@ -95,7 +95,7 @@ def login(body: Credentials, request: Request, response: Response):
     with lock:
         if auth.login_blocked(conn, key):
             raise HTTPException(429, "Sai quá nhiều lần, thử lại sau 15 phút")
-        row = conn.execute("SELECT * FROM users WHERE username = ?", (body.username,)).fetchone()
+        row = conn.execute("SELECT * FROM users WHERE lower(username) = lower(?)", (body.username,)).fetchone()
         if not row or not auth.verify_password(body.password, row["password_hash"]):
             auth.login_failed(conn, key)
             raise HTTPException(401, "Sai tên đăng nhập hoặc mật khẩu")
@@ -191,16 +191,14 @@ def search(q: str = "", category: str = "", review: str = "", mine: str = "",
     if mine in ("1", "true") and user:
         where.append("m.uploaded_by = ?")
         params.append(user["id"])
-    fts = db.build_fts_query(q) if q.strip() else ""
-    if fts:
-        # bm25: trọng số cao cho template/keywords/ocr, thấp cho description
-        sql = ("SELECT m.* FROM memes_fts f JOIN memes m ON m.id = f.rowid WHERE memes_fts MATCH ? AND "
-               + " AND ".join(where) + " ORDER BY bm25(memes_fts, 3, 1, 4, 5, 2, 4, 2, 5, 2) LIMIT ? OFFSET ?")
-        params = [fts] + params
+    found = db.search_sql(conn, q)
+    if found:
+        source, match, order, term = found
+        where, params = [match] + where, [term] + params + [term]
     else:
         # Ảnh đã có tag lên trước, ảnh chưa có tag xuống cuối; trong mỗi nhóm mới nhất trước
-        sql = ("SELECT m.* FROM memes m WHERE " + " AND ".join(where)
-               + " ORDER BY (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?")
+        source, order = "memes m", "(m.status = 'done') DESC, m.id DESC"
+    sql = f"SELECT m.* FROM {source} WHERE {' AND '.join(where)} ORDER BY {order} LIMIT ? OFFSET ?"
     with lock:
         rows = conn.execute(sql, params + [limit, offset]).fetchall()
     return [db.row_to_dict(r) for r in rows]
@@ -320,7 +318,7 @@ def resolve_duplicate(body: ResolveIn, user=Depends(require_admin)):
     return {"ok": True}
 
 
-if not config.ON_VERCEL:  # trên Vercel ảnh được tải thẳng từ Blob
+if not config.ON_VERCEL:  # trên Vercel ảnh được tải thẳng từ Supabase
     config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/uploads", StaticFiles(directory=config.UPLOAD_DIR), name="uploads")
 

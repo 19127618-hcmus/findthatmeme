@@ -1,13 +1,31 @@
-"""Lưu ảnh: ổ đĩa (local) hoặc Vercel Blob (cloud).
-
-Thông tin đăng nhập Blob do SDK tự lấy: trên Vercel dùng OIDC, ở máy local dùng BLOB_READ_WRITE_TOKEN trong .env.
-"""
+"""Lưu ảnh: ổ đĩa (local) hoặc Supabase Storage (cloud)."""
 
 from pathlib import Path
 
 import httpx
 
 from . import config
+
+BUCKET = "memes"
+_http = httpx.Client(timeout=60, transport=httpx.HTTPTransport(retries=2))
+
+
+def _api(method: str, path: str, headers: dict | None = None, **kw) -> httpx.Response:
+    key = config.SUPABASE_KEY
+    auth = {"apikey": key}
+    if key.startswith("eyJ"):  # key service_role kiểu cũ là JWT; key sb_secret_ mới chỉ gửi qua apikey
+        auth["Authorization"] = f"Bearer {key}"
+    r = _http.request(method, f"{config.SUPABASE_URL}/storage/v1/{path}", headers=auth | (headers or {}), **kw)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Supabase Storage lỗi {r.status_code}: {r.text[:200]}")
+    return r
+
+
+def create_bucket() -> None:
+    """Tạo bucket công khai nếu chưa có."""
+    if BUCKET not in {b["id"] for b in _api("GET", "bucket/").json()}:
+        _api("POST", "bucket/", json={"id": BUCKET, "name": BUCKET, "public": True, "file_size_limit": 20 * 1024 * 1024,
+                                      "allowed_mime_types": sorted(set(config.ALLOWED.values()))})
 
 
 def put(filename: str, data: bytes) -> str | None:
@@ -18,29 +36,27 @@ def put(filename: str, data: bytes) -> str | None:
             (config.UPLOAD_DIR / filename).write_bytes(data)
     if not config.CLOUD:
         return None
-    from vercel.blob import sync as blob
-    return blob.put_blob(f"uploads/{filename}", data, access="public", allow_overwrite=True,
-                         content_type=config.ALLOWED[Path(filename).suffix.lower()],
-                         cache_control_max_age=31536000).url
+    _api("POST", f"object/{BUCKET}/{filename}", content=data, headers={
+        "Content-Type": config.ALLOWED[Path(filename).suffix.lower()], "x-upsert": "true", "cache-control": "max-age=31536000"})
+    return f"{config.SUPABASE_URL}/storage/v1/object/public/{BUCKET}/{filename}"
 
 
 def delete(filename: str, blob_url: str | None) -> None:
     """Gọi SAU khi đã xoá trong DB. Xoá file lỗi thì chỉ còn file mồ côi, không làm hỏng kho."""
     if blob_url:
         try:
-            from vercel.blob import sync as blob
-            blob.delete_blob(blob_url)
+            _api("DELETE", f"object/{BUCKET}/{filename}")
         except Exception as e:
-            print(f"Không xoá được ảnh trên Blob {filename}: {e}")
+            print(f"Không xoá được ảnh trên Supabase {filename}: {e}")
     if not config.ON_VERCEL:
         (config.UPLOAD_DIR / filename).unlink(missing_ok=True)
 
 
 def local_path(filename: str, blob_url: str | None) -> Path:
-    """Đường dẫn ảnh trên máy; chưa có thì tải từ Blob về (đồng thời là bản backup)."""
+    """Đường dẫn ảnh trên máy; chưa có thì tải từ cloud về (đồng thời là bản backup)."""
     p = config.UPLOAD_DIR / filename
     if not p.exists() and blob_url:
-        r = httpx.get(blob_url, timeout=60, follow_redirects=True)
+        r = _http.get(blob_url, follow_redirects=True)
         r.raise_for_status()
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(r.content)

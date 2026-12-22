@@ -3,6 +3,7 @@ import io
 import json
 import re
 import sqlite3
+import unicodedata
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS memes (
     width INTEGER, height INTEGER,
     approved    INTEGER NOT NULL DEFAULT 1,
     uploaded_by INTEGER,
-    blob_url    TEXT                               -- URL trên Vercel Blob, NULL = ảnh nằm ở data/uploads
+    blob_url    TEXT                               -- URL trên Supabase Storage, NULL = ảnh nằm ở data/uploads
 );
 -- Sổ ghi chú các cặp ảnh trùng/nghi trùng, luôn lưu a_id < b_id
 CREATE TABLE IF NOT EXISTS dup_pairs (
@@ -42,13 +43,24 @@ CREATE TABLE IF NOT EXISTS dup_pairs (
     resolved_at TEXT,
     PRIMARY KEY (a_id, b_id)
 );
--- remove_diacritics 2: gõ "meo buon" vẫn tìm ra "mèo buồn"
+"""
+
+# Chỉ mục tìm kiếm không dấu: gõ "meo buon" vẫn tìm ra "mèo buồn"
+FTS_SQLITE = """
 CREATE VIRTUAL TABLE IF NOT EXISTS memes_fts USING fts5(
     title, description, ocr_text, template, category, characters,
     emotions, keywords, use_cases,
     tokenize = "unicode61 remove_diacritics 2"
 );
 """
+# Postgres: chữ được bỏ dấu sẵn trong Python (fold). Bật RLS không kèm policy để API công khai của Supabase
+# không đọc được bảng nào; app kết nối bằng chủ sở hữu bảng nên không bị ảnh hưởng.
+FTS_PG = """
+CREATE TABLE IF NOT EXISTS memes_fts (rowid BIGINT PRIMARY KEY, doc TSVECTOR NOT NULL);
+CREATE INDEX IF NOT EXISTS memes_fts_doc ON memes_fts USING gin(doc);
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower ON users(lower(username));
+""" + "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n"
+              for t in ("memes", "memes_fts", "dup_pairs", "users", "sessions", "login_fails"))
 
 JSON_FIELDS = ("characters", "emotions", "keywords_vi", "keywords_en", "use_cases", "user_tags")
 # Cột thêm dần sau này -> tự bổ sung cho DB cũ
@@ -60,8 +72,13 @@ LATER_COLUMNS = {
 
 
 class LocalConnection(sqlite3.Connection):
+    kind = "sqlite"
+
+    def columns(self, table: str) -> set[str]:
+        return {r["name"] for r in self.execute(f"PRAGMA table_info({table})")}
+
     def batch(self, stmts) -> list:
-        """Chạy các (sql, params) trong một giao dịch - cùng giao diện với TursoConnection.batch."""
+        """Chạy các (sql, params) trong một giao dịch - cùng giao diện với PgConnection.batch."""
         try:
             out = [self.execute(sql, params) for sql, params in stmts]
             self.commit()
@@ -90,10 +107,10 @@ def connect_local(path: Path | None = None) -> LocalConnection:
 
 
 def connect():
-    """Kho đang dùng: Turso nếu có TURSO_DATABASE_URL, không thì SQLite local."""
+    """Kho đang dùng: Supabase nếu có SUPABASE_DB_URL, không thì SQLite local."""
     if config.CLOUD:
-        from .turso import TursoConnection
-        conn = TursoConnection(config.TURSO_URL, config.TURSO_TOKEN)
+        from .pg import PgConnection
+        conn = PgConnection(config.SUPABASE_DB_URL)
     else:
         conn = connect_local()
     init(conn)
@@ -102,11 +119,13 @@ def connect():
 
 def init(conn) -> None:
     from . import auth
-    column_sql = "SELECT name FROM pragma_table_info('memes')"
-    if "blob_url" in {r["name"] for r in conn.execute(column_sql)}:
+    if "blob_url" in conn.columns("memes"):
         return  # đã là schema mới nhất - khởi động nguội trên Vercel chỉ tốn 1 lượt mạng
-    conn.batch([(s, ()) for s in split_sql(SCHEMA + auth.SCHEMA)])
-    cols = {r["name"] for r in conn.execute(column_sql)}
+    script = SCHEMA + auth.SCHEMA + (FTS_PG if conn.kind == "pg" else FTS_SQLITE)
+    # Khoá để hai máy chủ khởi động cùng lúc không tạo bảng chồng nhau
+    lock = [("SELECT pg_advisory_xact_lock(7463)", ())] if conn.kind == "pg" else []
+    conn.batch(lock + [(s, ()) for s in split_sql(script)])
+    cols = conn.columns("memes")
     for name, decl in LATER_COLUMNS.items():
         if name not in cols:
             conn.execute(f"ALTER TABLE memes ADD COLUMN {name} {decl}")
@@ -142,8 +161,8 @@ def add_meme(conn, data: bytes, ext: str, dup: dict, original_name: str, approve
     w, h = image_size(data)
     meme_id = conn.execute(
         "INSERT INTO memes(filename, sha256, phash, dhash, status, original_name, approved, uploaded_by, width, height,"
-        " blob_url) VALUES (?,?,?,?,'review',?,?,?,?,?,?)",
-        (filename, dup["sha256"], *dup["hashes"], original_name, approved, uploaded_by, w, h, url)).lastrowid
+        " blob_url) VALUES (?,?,?,?,'review',?,?,?,?,?,?) RETURNING id",
+        (filename, dup["sha256"], *dup["hashes"], original_name, approved, uploaded_by, w, h, url)).fetchone()["id"]
     conn.commit()
     note_pairs(conn, [(meme_id, other, d) for other, d in dup["similar"]])
     return meme_id
@@ -167,7 +186,7 @@ def delete_meme(conn, meme_id: int) -> bool:
 def note_pairs(conn, pairs) -> None:
     """Ghi các cặp (id, id, khoảng cách); cặp đã ghi/đã xử lý thì giữ nguyên."""
     if pairs:
-        conn.batch([("INSERT OR IGNORE INTO dup_pairs(a_id, b_id, distance) VALUES (?,?,?)",
+        conn.batch([("INSERT INTO dup_pairs(a_id, b_id, distance) VALUES (?,?,?) ON CONFLICT DO NOTHING",
                      (min(a, b), max(a, b), d)) for a, b, d in pairs])
 
 
@@ -242,9 +261,23 @@ def row_to_dict(row) -> dict:
     return d
 
 
-def fts_insert(row) -> tuple[str, list]:
+def fold(s: str) -> str:
+    """Viết thường, bỏ dấu, chỉ giữ chữ và số."""
+    s = unicodedata.normalize("NFD", s.lower().replace("đ", "d"))
+    return " ".join(re.findall(r"[^\W_]+", "".join(c for c in s if not unicodedata.combining(c))))
+
+
+def fts_insert(conn, row) -> tuple[str, list]:
     """(sql, params) thêm một meme vào chỉ mục tìm kiếm."""
     m = row_to_dict(row)
+    title, desc, ocr = ([m[k] or ""] for k in ("title", "description", "ocr_text"))
+    template, category = [m["template"] or ""], [m["category"] or ""]
+    keywords = m["keywords_vi"] + m["keywords_en"] + m["user_tags"]
+    if conn.kind == "pg":
+        # Trọng số A > B > C > D, xem search_sql
+        groups = (template + keywords, title + ocr + m["characters"], category + m["emotions"] + m["use_cases"], desc)
+        doc = " || ".join(f"setweight(to_tsvector('simple', ?), '{w}')" for w in "ABCD")
+        return f"INSERT INTO memes_fts(rowid, doc) VALUES (?, {doc})", [m["id"], *(fold(" ".join(g)) for g in groups)]
 
     # Đ/đ không bị remove_diacritics xử lý -> thêm bản "d" để "dang yeu" khớp "đáng yêu"
     def j(items):
@@ -252,15 +285,13 @@ def fts_insert(row) -> tuple[str, list]:
         return s + " | " + s.replace("đ", "d").replace("Đ", "D") if re.search("[đĐ]", s) else s
 
     return ("INSERT INTO memes_fts(rowid, title, description, ocr_text, template, category,"
-            " characters, emotions, keywords, use_cases) VALUES (?,?,?,?,?,?,?,?,?,?)", [
-                m["id"], j([m["title"] or ""]), j([m["description"] or ""]), j([m["ocr_text"] or ""]),
-                m["template"] or "", m["category"] or "", j(m["characters"]), j(m["emotions"]),
-                j(m["keywords_vi"] + m["keywords_en"] + m["user_tags"]), j(m["use_cases"])])
+            " characters, emotions, keywords, use_cases) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            [m["id"], *map(j, (title, desc, ocr, template, category, m["characters"], m["emotions"], keywords, m["use_cases"]))])
 
 
 def reindex(conn, meme_id: int) -> None:
     row = conn.execute("SELECT * FROM memes WHERE id=?", (meme_id,)).fetchone()
-    conn.batch([("DELETE FROM memes_fts WHERE rowid=?", (meme_id,)), fts_insert(row)])
+    conn.batch([("DELETE FROM memes_fts WHERE rowid=?", (meme_id,)), fts_insert(conn, row)])
 
 
 def save_analysis(conn, meme_id: int, r: dict) -> None:
@@ -282,9 +313,18 @@ def save_analysis(conn, meme_id: int, r: dict) -> None:
     reindex(conn, meme_id)
 
 
-def build_fts_query(q: str) -> str:
-    """Biến chuỗi người dùng gõ thành truy vấn FTS5 an toàn: mỗi từ khớp tiền tố, AND với nhau."""
-    q = q.replace("đ", "d").replace("Đ", "D")
-    words = re.findall(r"\w+", q, flags=re.UNICODE)
-    # Từ ngắn (vd "hả", "ủa") khớp chính xác; từ dài mới khớp tiền tố, tránh "ha" khớp cả "hàng", "hành"...
-    return " ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in words)
+def search_sql(conn, q: str) -> tuple[str, str, str, str] | None:
+    """(FROM, WHERE, ORDER BY, giá trị tham số) cho câu tìm kiếm; None nếu q không có chữ nào.
+    Mọi từ đều phải khớp. Từ ngắn (vd "hả", "ủa") khớp chính xác; từ dài khớp tiền tố, tránh "ha" khớp cả "hàng", "hành"...
+    WHERE và ORDER BY đều có đúng một dấu ? nhận cùng giá trị."""
+    words = fold(q).split()
+    if not words:
+        return None
+    source = "memes_fts f JOIN memes m ON m.id = f.rowid"
+    if conn.kind == "pg":
+        return (source, "f.doc @@ to_tsquery('simple', ?)",
+                "ts_rank('{0.1, 0.3, 0.7, 1.0}', f.doc, to_tsquery('simple', ?)) DESC, m.id DESC",
+                " & ".join(f"{w}:*" if len(w) >= 3 else w for w in words))
+    # bm25: trọng số cao cho template/keywords/ocr, thấp cho description. (? IS NULL chỉ để dùng hết tham số thứ hai)
+    return (source, "memes_fts MATCH ?", "bm25(memes_fts, 3, 1, 4, 5, 2, 4, 2, 5, 2), ? IS NULL",
+            " ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in words))
