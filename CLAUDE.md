@@ -48,6 +48,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 
 - Ảnh user đăng: admin duyệt trên web → Claude phân tích ở lần chạy local sau → ảnh hiện công khai.
 - Ảnh nhập từ `inbox/` (Claude làm) coi như admin đăng: `approved=1`.
+- Ai đăng nhập cũng tự đổi được mật khẩu trên web (bấm tên tài khoản → Đổi mật khẩu); đổi xong thì các thiết bị khác bị đăng xuất.
 - Tạo/quản lý admin: người dùng tự chạy `.venv/bin/python -m tools.users create-admin <tên>` (mật khẩu nhập ẩn).
   **Claude không tự đặt hay hỏi mật khẩu của người dùng.** Lệnh khác: `list`, `set-role`, `reset-password`.
 - Nếu người dùng nhờ Claude duyệt ảnh chờ admin: `tools.memes approvals` → xem ảnh → `approve <id..>` / `reject <id..>`
