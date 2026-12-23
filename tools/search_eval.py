@@ -1,19 +1,21 @@
-"""Chấm chất lượng tìm kiếm trên kho thật (chỉ đọc). Chạy trước và sau khi sửa app/ranking.py, app/semantic.py, app/meanings.py.
+"""Chấm chất lượng tìm kiếm trên kho thật (chỉ đọc). Chạy trước và sau khi sửa app/ranking.py, app/vectors.py, app/semantic.py, app/meanings.py.
 
     .venv/bin/python -m tools.search_eval          # điểm tổng
     .venv/bin/python -m tools.search_eval -v       # kèm từng câu: ảnh bị sót và ảnh lạ trong 5 ảnh đầu
 
 JUDGED: câu tìm -> (id ảnh rất hợp, id ảnh có liên quan), Claude chấm theo nội dung ảnh, không nhìn kết quả tìm.
-Đã chấm tới ảnh #389 và #421. Thêm nhiều ảnh mới thì bổ sung vào đây, không thì ảnh mới đúng nghĩa cũng bị tính là sai.
+Đã chấm tới ảnh #389 và #421; ảnh mới hơn không tính vào phần này. Chấm thêm ảnh thì sửa cả SEEN.
 Các câu ở vị trí chẵn dùng để chỉnh thuật toán, vị trí lẻ chỉ để kiểm tra (điểm "kiểm tra" mới là điểm đáng tin).
 - nDCG@10: ảnh hợp nhất có nằm trên đầu không · P@5: 5 ảnh đầu có bao nhiêu ảnh liên quan
-- đủ: tìm ra bao nhiêu ảnh "rất hợp" · Tag: tìm đúng một từ khóa/cảm xúc thì ảnh mang tag đó có ra không, có nằm trong nhóm đầu không
+- đủ: tìm ra bao nhiêu ảnh "rất hợp" · Câu dài: lấy một tình huống của ảnh (đã giấu khỏi ảnh đó) làm câu tìm, ảnh đó có ra trong 10 ảnh đầu không
+- Tag: tìm đúng một từ khóa/cảm xúc thì ảnh mang tag đó có ra không, có nằm trong nhóm đầu không
 """
 
 import math
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
-from app import db, main
+from app import db, ranking, vectors
 
 JUDGED = {
     "mèo khóc": ([38, 43, 230, 231, 233, 238, 241, 255, 259, 261, 263, 265, 270, 285, 286, 305, 308, 309, 310, 311, 312, 313, 314, 315, 316], [17, 67, 28, 143, 202, 266, 295, 276, 347, 338, 363]),
@@ -66,6 +68,8 @@ JUDGED = {
     "meo hoang mang": ([123, 26, 125, 140, 188, 191, 213, 262, 282, 287, 360, 365], [48, 119, 51, 133, 190, 219, 220, 229, 283, 288]),
 }
 
+SEEN = lambda i: i <= 389 or i == 421  # noqa: E731
+
 
 def ndcg(ids: list[int], good: list[int], ok: list[int]) -> float:
     gain = {**dict.fromkeys(ok, 1), **dict.fromkeys(good, 3)}
@@ -73,43 +77,75 @@ def ndcg(ids: list[int], good: list[int], ok: list[int]) -> float:
     return dcg([gain.get(i, 0) for i in ids]) / dcg(sorted(gain.values(), reverse=True))
 
 
-def run(memes: list[dict], q: str, smart: bool) -> list[int]:
-    return [m["id"] for m in main.rank_memes(q, memes, smart)]
+STORE: list[dict] = []
+VECS: list[dict] = []
 
 
-def judged(memes: list[dict], smart: bool, verbose: bool) -> None:
+def init(store: list[dict], vecs: list[dict]) -> None:
+    STORE[:], VECS[:] = store, vecs
+
+
+def run(q: str, memes: list[dict] | None = None, cos: dict | None = None) -> list[int]:
+    cos = vectors.cosines(VECS, q) if cos is None else cos
+    return [m["id"] for m in ranking.search(q, [m | {"cos": cos.get(m["id"])} for m in memes or STORE])]
+
+
+def judge(q: str) -> tuple:
+    good, ok = JUDGED[q]
+    ids = run(q, [m for m in STORE if SEEN(m["id"])])
+    p5 = sum(i in good + ok for i in ids[:5]) / min(5, len(good + ok))
+    note = (f"[{q}] {len(ids)} ảnh; đầu: {ids[:6]}; sót: {[i for i in good if i not in ids]}; "
+            f"lạ: {[i for i in ids[:5] if i not in good + ok]}")
+    return (ndcg(ids, good, ok), p5, sum(i in ids for i in good) / len(good) if good else 1.0, len(ids)), note
+
+
+def sentence(n: int) -> bool:
+    """Ảnh thứ n: tìm bằng một tình huống của nó, sau khi giấu tình huống đó khỏi chữ và vector của ảnh."""
+    m = STORE[n]
+    q = m["use_cases"][n % len(m["use_cases"])]
+    hidden = m | {"use_cases": [u for u in m["use_cases"] if u != q]}
+    encoder, center, _ = vectors._model()
+    own = {"meme_id": m["id"], "vec": vectors._text(vectors.raw(encoder, hidden) - center)}
+    cos = vectors.cosines(VECS, q) | vectors.cosines([own], q)
+    return m["id"] in run(q, [hidden if x is m else x for x in STORE], cos)[:10]
+
+
+def tag(job: tuple[str, list[int]]) -> tuple[int, int, int]:
+    q, want = job
+    ids = run(q)
+    return len(want), len(set(want) & set(ids)), len(set(want) & set(ids[:len(want)]))
+
+
+def report(pool, verbose: bool) -> None:
     rows = []
-    for q, (good, ok) in JUDGED.items():
-        ids = run(memes, q, smart)
-        p5 = sum(i in good + ok for i in ids[:5]) / min(5, len(good + ok))
-        rows.append((ndcg(ids, good, ok), p5, sum(i in ids for i in good) / len(good) if good else 1.0, len(ids)))
+    for (row, note) in pool.map(judge, JUDGED):
+        rows.append(row)
         if verbose:
-            print(f"  {rows[-1][0]:.2f} [{q}] {len(ids)} ảnh; đầu: {ids[:6]}; sót: {[i for i in good if i not in ids]}; "
-                  f"lạ: {[i for i in ids[:5] if i not in good + ok]}")
+            print(f"  {row[0]:.2f} {note}")
     for name, part in ("chỉnh", rows[::2]), ("kiểm tra", rows[1::2]):
         a = [sum(c) / len(part) for c in zip(*part)]
-        print(f"{'nâng cao' if smart else 'thường  '} | {name:8} | nDCG@10 {a[0]:.3f} | P@5 {a[1]:.3f} | đủ {a[2]:.3f} | TB {a[3]:.0f} ảnh/câu")
+        print(f"{name:8} | nDCG@10 {a[0]:.3f} | P@5 {a[1]:.3f} | đủ {a[2]:.3f} | TB {a[3]:.0f} ảnh/câu")
 
+    picked = [n for n, m in enumerate(STORE) if m["use_cases"]][::3]
+    hits = list(pool.map(sentence, picked, chunksize=8))
+    print(f"Câu dài ({len(hits)} câu): ảnh gốc nằm trong 10 ảnh đầu {sum(hits) / len(hits):.1%}")
 
-def tags(memes: list[dict]) -> None:
     owners: dict[str, set[int]] = {}
-    for m in memes:
+    for m in STORE:
         for t in m["keywords_vi"] + m["emotions"] + m["user_tags"]:
             owners.setdefault(" ".join(db.words(t)), set()).add(m["id"])
     sample = sorted(t for t in owners if t)[::4]
     for name, change in ("có dấu", str), ("bỏ dấu", db.fold):
-        found = top = total = 0
-        for t in sample:
-            ids, want = run(memes, change(t), False), owners[t]
-            total += len(want)
-            found += len(want & set(ids))
-            top += len(want & set(ids[:len(want)]))
+        total, found, top = map(sum, zip(*pool.map(tag, [(change(t), sorted(owners[t])) for t in sample], chunksize=16)))
         print(f"Tag {name} ({len(sample)} tag): tìm ra {found / total:.1%}, đứng nhóm đầu {top / total:.1%}")
 
 
 if __name__ == "__main__":
-    store = [db.row_to_dict(r) for r in main.conn.execute(
-        f"SELECT {db.SEARCH_COLUMNS} FROM memes m WHERE approved = 1 AND status = 'done'").fetchall()]
-    for mode in (False, True):
-        judged(store, mode, "-v" in sys.argv)
-    tags(store)
+    conn = db.connect()
+    store = [db.row_to_dict(r) for r in conn.execute(
+        f"SELECT {db.SEARCH_COLUMNS} FROM memes m WHERE approved = 1 AND status = 'done' ORDER BY id").fetchall()]
+    cast = "vec::text" if conn.kind == "pg" else "vec"
+    vecs = [dict(r) for r in conn.execute(f"SELECT meme_id, {cast} AS vec FROM meme_vectors").fetchall()]
+    init(store, vecs)
+    with ProcessPoolExecutor(4, initializer=init, initargs=(store, vecs)) as workers:
+        report(workers, "-v" in sys.argv)

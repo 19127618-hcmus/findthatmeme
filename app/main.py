@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth, config, db, ranking, semantic, tagger
+from . import auth, config, db, ranking, tagger, vectors
 
 MAX_FILES_PER_UPLOAD = 30
 
@@ -207,9 +207,10 @@ ADMIN_FILTERS = {
 
 
 @app.get("/api/memes")
-def search(q: str = "", category: str = "", review: str = "", mine: str = "", smart: str = "",
+def search(q: str = "", category: str = "", review: str = "", mine: str = "",
            limit: int = 60, offset: int = 0, user=Depends(current_user)):
-    """Trả về danh sách rút gọn (db.card). Có q: xếp theo điểm của app/ranking.py. smart=1: thêm cả ảnh gần nghĩa (kèm "near" = các tag gần nghĩa)."""
+    """Trả về danh sách rút gọn (db.card). Có q: tìm hybrid, lấy ảnh khớp chữ lẫn ảnh gần nghĩa
+    (app/vectors.py) rồi xếp theo điểm chung của app/ranking.py; ảnh gần nghĩa kèm "near" = các tag gần nghĩa."""
     limit, offset = max(1, min(limit, 200)), max(0, offset)
     clause, params = visible_sql(user)
     where = [clause]
@@ -223,35 +224,15 @@ def search(q: str = "", category: str = "", review: str = "", mine: str = "", sm
         params.append(user["id"])
     found = db.search_sql(conn, q)
     if found:
-        ranked = _ranked_search(q, found, where, params, smart in ("1", "true"))
+        with lock:
+            rows = vectors.candidates(conn, db.SEARCH_COLUMNS, " AND ".join(where), params, *found, q)
+        ranked = ranking.search(q, [db.row_to_dict(r) for r in rows])
         return [db.card(m) for m in ranked[offset:offset + limit]]
     # Không có câu tìm: ảnh đã có tag lên trước, ảnh chưa có tag xuống cuối; trong mỗi nhóm mới nhất trước
     with lock:
         rows = conn.execute(f"SELECT {db.CARD_COLUMNS} FROM memes m WHERE {' AND '.join(where)} "
                             "ORDER BY (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
     return [db.card(db.row_to_dict(r)) for r in rows]
-
-
-def rank_memes(q: str, memes: list[dict], smart: bool, everything=None) -> list[dict]:
-    if not smart:
-        return ranking.search(q, memes, everything=everything)
-    from . import guess  # guess kéo theo model, chỉ nạp khi có người bấm "Tìm nâng cao"
-    return ranking.search(q, memes, True, lambda text: guess.groups(text, semantic.table()))
-
-
-def _ranked_search(q: str, found: tuple, where: list[str], params: list, smart: bool) -> list[dict]:
-    """where/params là bộ lọc quyền xem, danh mục, tab: áp dụng cho cả ảnh khớp từ khóa lẫn ảnh gần nghĩa."""
-    match, match_params = found
-    cond = " AND ".join(where)
-
-    def fetch(extra: str = "", extra_params: list = []) -> list[dict]:
-        with lock:
-            rows = conn.execute(f"SELECT {db.SEARCH_COLUMNS} FROM memes m WHERE {cond}{extra}", params + extra_params).fetchall()
-        return [db.row_to_dict(r) for r in rows]
-
-    if smart:
-        return rank_memes(q, fetch(), True)
-    return rank_memes(q, fetch(f" AND {match}", match_params), False, everything=fetch)  # quá ít ảnh khớp chữ thì mới lấy cả kho
 
 
 @app.get("/api/review-counts")
@@ -410,20 +391,24 @@ BRAND_FILES = {
     "icon-192.png": "image/png", "icon-512.png": "image/png", "og.jpg": "image/jpeg",
     "site.webmanifest": "application/manifest+json",
 }
+# Font Inter (Google Fonts v21, giấy phép static/fonts/OFL.txt). Trình duyệt giữ 1 năm: đổi font thì phải đổi tên file.
+FONT_FILES = [f"fonts/inter-v21-{subset}.woff2" for subset in ("latin", "latin-ext", "vietnamese")]
 
 
 CDN = "s-maxage=31536000"
 
 
-def _brand_route(name: str, media_type: str) -> None:
+def _brand_route(name: str, media_type: str, cache: str = "max-age=86400") -> None:
     @app.api_route(f"/{name}", methods=["GET", "HEAD"], include_in_schema=False)
     def brand_file():
         return FileResponse(config.ROOT / "static" / name, media_type=media_type,
-                            headers={"Cache-Control": f"public, max-age=86400, {CDN}"})
+                            headers={"Cache-Control": f"public, {cache}, {CDN}"})
 
 
 for _name, _type in BRAND_FILES.items():
     _brand_route(_name, _type)
+for _name in FONT_FILES:
+    _brand_route(_name, "font/woff2", "max-age=31536000, immutable")
 
 
 # ETag theo nội dung: ngày sửa file trên Vercel luôn là một hằng số, dùng ETag mặc định thì hai bản cùng cỡ bị coi là một

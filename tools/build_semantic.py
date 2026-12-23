@@ -1,7 +1,8 @@
-"""Tạo dữ liệu cho "Tìm nâng cao" trong app/model/.
+"""Bảo trì bảng nghĩa và model tìm kiếm trong app/model/.
 
-  python -m tools.build_semantic               tính lại vector các từ trong app/meanings.py (chạy sau khi sửa bảng)
-  python -m tools.build_semantic --missing     liệt kê cảm xúc và tag thủ công trong kho mà bảng chưa có
+  python -m tools.build_semantic --missing     liệt kê cảm xúc và tag thủ công trong kho mà bảng nghĩa chưa có
+  python -m tools.build_semantic --center      tính lại vector trung bình (center.npz). Chỉ cần khi đổi model hay vectors.parts;
+                                               xong phải chạy `python -m tools.memes vectors --all` để tính lại cả kho
   python -m tools.build_semantic --trim <dir>  tạo lại model từ <dir>/model_quantized.onnx + <dir>/tokenizer.json
                                                (gte-multilingual-base bản ONNX int8); cần `pip install onnx`
 """
@@ -9,11 +10,12 @@
 import json
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
-from app import guess, semantic
+from app import semantic, vectors
 
 PART = 70 * 1024 * 1024     # GitHub chặn file trên 100MB
 LETTERS = "a-z0-9àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
@@ -25,8 +27,8 @@ def write_model(model) -> None:
     """model.onnx chỉ chứa cấu trúc; trọng số nằm riêng ở weights.* để onnxruntime map thẳng từ đĩa thay vì chép vào RAM."""
     import onnx
     from onnx.external_data_helper import set_external_data
-    guess.DIR.mkdir(exist_ok=True)
-    for old in (*guess.DIR.glob("model.onnx*"), *guess.DIR.glob("weights.*")):
+    vectors.DIR.mkdir(exist_ok=True)
+    for old in (*vectors.DIR.glob("model.onnx*"), *vectors.DIR.glob("weights.*")):
         old.unlink()
     parts = [bytearray()]
     for t in model.graph.initializer:
@@ -43,8 +45,8 @@ def write_model(model) -> None:
         t.ClearField("raw_data")
         t.data_location = onnx.TensorProto.EXTERNAL
     for n, part in enumerate(parts):
-        (guess.DIR / f"weights.{n}").write_bytes(part)
-    (guess.DIR / "model.onnx").write_bytes(model.SerializeToString())
+        (vectors.DIR / f"weights.{n}").write_bytes(part)
+    (vectors.DIR / "model.onnx").write_bytes(model.SerializeToString())
 
 
 def trim(src: Path) -> None:
@@ -61,16 +63,31 @@ def trim(src: Path) -> None:
             t.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(t)[:MAX_TOKENS], t.name))
     size = model.ByteSize()
     write_model(model)
-    (guess.DIR / "vocab.json").write_text(json.dumps([vocab[i] for i in keep], ensure_ascii=False, separators=(",", ":")), "utf-8")
+    (vectors.DIR / "vocab.json").write_text(json.dumps([vocab[i] for i in keep], ensure_ascii=False, separators=(",", ":")), "utf-8")
     print(f"Giữ {len(keep)}/{len(vocab)} token, model còn {size / 1e6:.0f}MB")
 
 
-def vectors() -> None:
-    terms = sorted(" ".join(t) for t, groups in semantic.table().terms.items() if groups)
-    enc = guess.Encoder()
-    v = np.array([enc.embed(t) for t in terms])
-    np.savez_compressed(guess.DIR / "terms.npz", terms=np.array(terms), vectors=v.astype(np.float16))
-    print(f"Đã tính vector cho {len(terms)} từ")
+_encoder = None
+
+
+def _raw(m: dict):
+    """(vector ảnh, vector một tình huống dùng ảnh - thay cho câu tìm thật)."""
+    global _encoder
+    _encoder = _encoder or vectors.Encoder()
+    return vectors.raw(_encoder, m), _encoder.embed((m["use_cases"] or [m["title"]])[0].lower())
+
+
+def center() -> None:
+    from app import db
+    from tools.search_eval import JUDGED
+    rows = db.connect().execute("SELECT * FROM memes WHERE status='done' ORDER BY id").fetchall()
+    with ProcessPoolExecutor(4) as pool:
+        docs, uses = zip(*pool.map(_raw, [db.row_to_dict(r) for r in rows], chunksize=16))
+    enc = vectors.Encoder()
+    short = np.mean([enc.embed(q) for q in JUDGED], axis=0)  # câu tìm có cả loại ngắn lẫn loại dài
+    np.savez(vectors.DIR / "center.npz", memes=np.mean(docs, axis=0).astype(np.float32),
+             queries=((short + np.mean(uses, axis=0)) / 2).astype(np.float32))
+    print(f"Đã tính trung bình từ {len(docs)} ảnh")
 
 
 def missing() -> None:
@@ -81,8 +98,8 @@ def missing() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--missing"]:
-        sys.exit(missing())
-    if sys.argv[1:2] == ["--trim"]:
-        trim(Path(sys.argv[2]))
-    vectors()
+    match sys.argv[1:]:
+        case ["--missing"]: missing()
+        case ["--center"]: center()
+        case ["--trim", src]: trim(Path(src))
+        case _: sys.exit(__doc__)

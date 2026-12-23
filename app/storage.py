@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,6 +13,9 @@ if TYPE_CHECKING:
     import httpx
 
 BUCKET = "memes"
+THUMB_WIDTH = 640           # đủ nét cho một cột của lưới trên màn hình retina
+THUMB_WIDTH_ANIMATED = 480
+MAX_ANIMATED_BYTES = 200 * 1024 * 1024  # tổng các khung hình đã giải nén; Vercel ít RAM nên ảnh động lớn hơn thì thôi
 
 
 @lru_cache(maxsize=1)
@@ -38,28 +42,99 @@ def create_bucket() -> None:
                                       "allowed_mime_types": sorted(set(config.ALLOWED.values()))})
 
 
+def thumb_name(filename: str) -> str:
+    """Ảnh thu nhỏ của "abc.png" là "thumb/abc.webp"; dùng được cho cả tên file lẫn URL."""
+    folder, slash, name = filename.rpartition("/")
+    return f"{folder}{slash}thumb/{Path(name).stem}.webp"
+
+
+def make_thumb(data: bytes) -> bytes | None:
+    """Bản WebP thu nhỏ cho lưới; ảnh động vẫn động. None nếu ảnh động quá lớn để xử lý."""
+    from PIL import Image, ImageOps
+    out = io.BytesIO()
+    with Image.open(io.BytesIO(data)) as im:
+        frames = getattr(im, "n_frames", 1)
+        if frames == 1:
+            im = ImageOps.exif_transpose(im)
+            im = im.convert("RGBA" if im.has_transparency_data else "RGB")
+            im.thumbnail((THUMB_WIDTH, im.height))
+            im.save(out, "WEBP", quality=75)
+            return out.getvalue()
+        scale = min(1, THUMB_WIDTH_ANIMATED / im.width)
+        if im.width * im.height * scale * scale * 4 * frames > MAX_ANIMATED_BYTES:
+            return None
+        images, durations = [], []
+        for i in range(frames):
+            im.seek(i)
+            frame = im.convert("RGBA")
+            frame.thumbnail((THUMB_WIDTH_ANIMATED, frame.height))
+            images.append(frame)
+            durations.append(im.info.get("duration") or 100)
+        images[0].save(out, "WEBP", save_all=True, append_images=images[1:], duration=durations, loop=0, quality=60, method=2)
+        return out.getvalue()
+
+
+def put_thumb(filename: str, data: bytes) -> bool:
+    """Tạo và lưu ảnh thu nhỏ. Lỗi thì chỉ báo: web tự dùng ảnh gốc khi thiếu ảnh thu nhỏ."""
+    try:
+        thumb = make_thumb(data)
+        if not thumb:
+            return False
+        if config.CLOUD:
+            _upload(thumb_name(filename), thumb)
+        else:
+            path = config.UPLOAD_DIR / thumb_name(filename)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(thumb)
+        return True
+    except Exception as e:
+        print(f"Không tạo được ảnh thu nhỏ {filename}: {e}")
+        return False
+
+
+def existing_thumbs() -> set[str]:
+    """Tên mọi ảnh thu nhỏ đang có, dạng "thumb/abc.webp"."""
+    if not config.CLOUD:
+        return {f"thumb/{p.name}" for p in (config.UPLOAD_DIR / "thumb").glob("*.webp")}
+    names, page = set(), 1000
+    while True:
+        batch = _api("POST", f"object/list/{BUCKET}", json={
+            "prefix": "thumb/", "limit": page, "offset": len(names), "sortBy": {"column": "name", "order": "asc"}}).json()
+        names |= {f"thumb/{f['name']}" for f in batch}
+        if len(batch) < page:
+            return names
+
+
+def _upload(name: str, data: bytes) -> None:
+    _api("POST", f"object/{BUCKET}/{name}", content=data, headers={
+        "Content-Type": config.ALLOWED[Path(name).suffix.lower()], "x-upsert": "true", "cache-control": "max-age=31536000"})
+
+
 def put(filename: str, data: bytes) -> str | None:
-    """Lưu ảnh, trả về URL công khai (None nếu lưu local). Tên file là hash nội dung nên ghi đè là vô hại."""
+    """Lưu ảnh gốc kèm ảnh thu nhỏ, trả về URL công khai của ảnh gốc (None nếu lưu local).
+    Tên file là hash nội dung nên ghi đè là vô hại."""
     if not config.ON_VERCEL:
         config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         if not (config.UPLOAD_DIR / filename).exists():
             (config.UPLOAD_DIR / filename).write_bytes(data)
+    if config.CLOUD:
+        _upload(filename, data)
+    put_thumb(filename, data)
     if not config.CLOUD:
         return None
-    _api("POST", f"object/{BUCKET}/{filename}", content=data, headers={
-        "Content-Type": config.ALLOWED[Path(filename).suffix.lower()], "x-upsert": "true", "cache-control": "max-age=31536000"})
     return f"{config.SUPABASE_URL}/storage/v1/object/public/{BUCKET}/{filename}"
 
 
 def delete(filename: str, blob_url: str | None) -> None:
     """Gọi SAU khi đã xoá trong DB. Xoá file lỗi thì chỉ còn file mồ côi, không làm hỏng kho."""
-    if blob_url:
-        try:
-            _api("DELETE", f"object/{BUCKET}/{filename}")
-        except Exception as e:
-            print(f"Không xoá được ảnh trên Supabase {filename}: {e}")
-    if not config.ON_VERCEL:
-        (config.UPLOAD_DIR / filename).unlink(missing_ok=True)
+    for name in (filename, thumb_name(filename)):
+        if blob_url:
+            try:
+                _api("DELETE", f"object/{BUCKET}/{name}")
+            except Exception as e:
+                print(f"Không xoá được ảnh trên Supabase {name}: {e}")
+        if not config.ON_VERCEL:
+            (config.UPLOAD_DIR / name).unlink(missing_ok=True)
 
 
 def local_path(filename: str, blob_url: str | None) -> Path:

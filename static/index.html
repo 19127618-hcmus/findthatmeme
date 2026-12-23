@@ -28,10 +28,15 @@
   (() => { let t; try { t = localStorage.theme; } catch {}
     document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); })();
 </script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap">
+<link rel="preload" href="/fonts/inter-v21-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-v21-vietnamese.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  @font-face { font-family:Inter; font-style:normal; font-weight:400 800; font-display:swap; src:url(/fonts/inter-v21-vietnamese.woff2) format("woff2");
+    unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+  @font-face { font-family:Inter; font-style:normal; font-weight:400 800; font-display:swap; src:url(/fonts/inter-v21-latin-ext.woff2) format("woff2");
+    unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+  @font-face { font-family:Inter; font-style:normal; font-weight:400 800; font-display:swap; src:url(/fonts/inter-v21-latin.woff2) format("woff2");
+    unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
   /* Giao diện dựa trên Lucian UX/UI Prompt (MIT, © 2026 Seokwoooo) – https://github.com/Seokwoooo/lucian-uxui-prompt */
   :root { color-scheme:light;
     --bg:#E7E5E0; --panel:#F7F6F3; --float:#fff; --tile:rgba(22,21,27,.045); --ink:#16151B; --ink-2:rgba(22,21,27,.74); --ink-3:rgba(22,21,27,.64);
@@ -118,14 +123,13 @@
   #more { min-height:44px; margin:8px auto 24px; color:var(--ink-2); text-align:center; }
 
   /* Ô tìm kiếm nổi */
-  .search { position:sticky; z-index:5; bottom:calc(16px + env(safe-area-inset-bottom)); width:min(520px,100%); margin:auto auto 0; display:flex; align-items:center; gap:10px; padding:6px 6px 6px 18px;
+  .search { position:sticky; z-index:5; bottom:calc(16px + env(safe-area-inset-bottom)); width:min(520px,100%); margin:auto auto 0; display:flex; align-items:center; gap:10px; padding:6px 18px;
             border-radius:999px; background:var(--glass); border:1px solid var(--line); box-shadow:0 14px 40px -12px var(--shadow); backdrop-filter:blur(20px) saturate(1.4); -webkit-backdrop-filter:blur(20px) saturate(1.4);
             transition:width .4s var(--out), border-color .2s; }
   .search:focus-within { width:min(600px,100%); border-color:var(--accent); }
   .search > .ic { color:var(--ink-3); width:18px; height:18px; }
   #q { flex:1; min-width:0; height:42px; padding:0; border:0; outline:0; background:none; font-size:16px; } #q::placeholder { color:var(--ink-3); opacity:1; }
   #q::-webkit-search-cancel-button { cursor:pointer; }
-  #smart { min-height:42px; } #smart.on { background:var(--cta); color:var(--cta-ink); }
 
   dialog { width:calc(100% - 32px); max-width:940px; max-height:calc(100dvh - 32px); padding:0; border:1px solid var(--line); border-radius:24px; background:var(--panel); color:var(--ink); box-shadow:0 30px 80px -20px var(--shadow); overscroll-behavior:contain; }
   dialog.narrow { max-width:400px; }
@@ -135,7 +139,8 @@
   .pad { padding:24px; }
   .detail { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; padding:12px; }
   .shot { position:sticky; top:12px; align-self:start; display:grid; place-items:center; border-radius:16px; background:var(--tile); overflow:hidden; }
-  .shot img { display:block; max-width:100%; max-height:calc(100dvh - 60px); }
+  .shot { --mh:calc(100dvh - 60px); }
+  .shot img { display:block; width:min(100%, var(--w) * 1px, var(--mh) * var(--w) / var(--h)); max-width:100%; max-height:var(--mh); background:center/100% 100% no-repeat; }
   .info { padding:12px 12px 12px 0; min-width:0; }
   .dhead { display:flex; align-items:flex-start; gap:12px; } .dhead h2 { flex:1; min-width:0; padding-top:5px; }
   .desc { color:var(--ink-2); line-height:1.6; } .status { margin-bottom:6px; font-size:12px; color:var(--ink-3); }
@@ -165,11 +170,10 @@
     .search { padding-left:16px; }
   }
   @media (max-width:700px) {
-    .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .shot img { max-height:50dvh; } .info { padding:12px 8px; }
+    .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .shot { --mh:50dvh; } .info { padding:12px 8px; }
     .duprow { grid-template-columns:1fr 1fr; } .duprow img { height:150px; } .dupinfo { grid-column:1 / -1; }
     dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; } dialog.narrow { max-width:none; }
     .brand small, .who, #uploadBtn span { display:none; } #uploadBtn, #meBtn { width:38px; padding:0; } .mename { display:block; }
-    #smart { width:42px; padding:0; } #smart span { display:none; }
   }
   @media (prefers-reduced-motion:reduce) { *, *::before, *::after, ::backdrop { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
 </style>
@@ -177,7 +181,6 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
-  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM19 15v5M16.5 17.5h5"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 20h16"/></symbol>
@@ -213,7 +216,6 @@
     <div class="search" role="search">
       <svg class="ic"><use href="#i-search"/></svg>
       <input id="q" type="search" aria-label="Tìm meme" placeholder="Thử: cạn lời" autocomplete="off" enterkeyhint="search">
-      <button class="btn pill" id="smart" aria-label="Tìm nâng cao theo nghĩa" title="Tìm theo nghĩa: gõ “lo lắng” ra cả ảnh hoảng loạn, sợ hãi, bối rối…" disabled><svg class="ic"><use href="#i-spark"/></svg><span>Tìm nâng cao</span></button>
     </div>
   </main>
 </div>
@@ -224,7 +226,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-let state = { q: "", category: "", review: "", mine: "", smart: "" }, shown = 0, me = null, loadCtl;
+let state = { q: "", category: "", review: "", mine: "" }, shown = 0, me = null, loadCtl;
 const PAGE = 60;
 let deb;
 const isAdmin = () => me?.role === "admin";
@@ -380,8 +382,7 @@ document.querySelectorAll(".catnav").forEach(b => b.onclick = () => $("#cats").s
 // Đang cuộn sâu mà đổi bộ lọc/câu tìm thì đưa về đầu trang để thấy kết quả mới
 const toTop = () => { if (scrollY > 200) scrollTo(0, 0); };
 
-// Đổi câu tìm = quay về tìm theo từ khóa; bấm "Tìm nâng cao" mới tìm theo nghĩa (server phải chạy model)
-function setQuery(q, smart = "") { clearTimeout(deb); state.q = q; state.smart = smart; $("#q").value = q; load(); toTop(); }
+function setQuery(q) { clearTimeout(deb); state.q = q; $("#q").value = q; load(); toTop(); }
 
 // Vạch #more nằm dưới lưới: sắp cuộn tới (còn cách khoảng 1200px) thì tải trang kế tiếp.
 // observe() luôn báo ngay một lần, nên trang vừa tải còn ngắn hơn màn hình thì tự tải tiếp
@@ -399,9 +400,6 @@ async function load(more = false) {
   const ctl = loadCtl = new AbortController();
   if (!more) shown = 0;
   setMore(false, more ? "Đang tải thêm…" : "");
-  $("#smart").disabled = !state.q.trim();
-  $("#smart").classList.toggle("on", !!state.smart);
-  if (state.smart && !more) { gridItems = []; $("#grid").innerHTML = `<div class="empty">Đang tìm theo nghĩa của “${esc(state.q)}”…</div>`; }
   // Bỏ tham số rỗng khỏi URL
   const p = new URLSearchParams(Object.entries({ ...state, limit: PAGE, offset: shown }).filter(([, v]) => v !== ""));
   let res, memes;
@@ -424,8 +422,7 @@ async function load(more = false) {
     addToGrid(memes.filter(m => !have.has(m.id)));
   }
   else if (memes.length) { gridItems = []; buildColumns(); addToGrid(memes); }
-  else { gridItems = []; $("#grid").innerHTML = `<div class="empty">Không có meme nào${state.q ? ` ${state.smart ? "gần nghĩa với" : "khớp"} “${esc(state.q)}”` : ""}.${
-    state.q.trim() && !state.smart ? ` <p><button class="btn primary" onclick="$('#smart').click()">${ic("spark")}Thử tìm theo nghĩa</button></p>` : ""}</div>`; }
+  else { gridItems = []; $("#grid").innerHTML = `<div class="empty">Không có meme nào${state.q ? ` khớp “${esc(state.q)}”` : ""}.</div>`; }
   shown += memes.length;
   setMore(memes.length === PAGE);
 }
@@ -464,6 +461,7 @@ window.addEventListener("resize", () => {
   }, 150);
 });
 
+// Lưới hiện ảnh thu nhỏ WebP (m.thumb), thiếu thì dùng ảnh gốc. Xem chi tiết, copy, chia sẻ, tải về luôn dùng ảnh gốc (m.url).
 // first: ảnh nằm ngay đầu trang, tải liền thay vì chờ trình duyệt tính xong bố cục
 function card(m, first) {
   const kws = [...m.keywords_vi, ...m.user_tags].slice(0, 10).join(", ");
@@ -474,7 +472,7 @@ function card(m, first) {
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : "";
   const done = m.status === "done";
   return `<div class="card" data-id="${m.id}">${badge}
-    <button class="thumb" aria-label="Xem ${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" src="${esc(m.url)}"${dims} alt=""></button>
+    <button class="thumb" aria-label="Xem ${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" src="${esc(m.thumb)}" data-full="${esc(m.url)}" onerror="this.onerror=null;this.src=this.dataset.full"${dims} alt=""></button>
     <div class="meta"><div>${done ? `${m.near?.length ? `<div class="near">≈ ${esc(m.near.join(", "))}</div>` : ""}<div class="t">${esc(m.title)}</div><div class="k">${esc(kws)}</div>` : ""}</div>
       <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${isGif(m.url) ? GIF_TITLE : "Copy ảnh (dán vào Messenger, Zalo…)"}">${isGif(m.url) ? GIF_LABEL : ic("copy") + "Copy"}</button></div></div>`;
 }
@@ -568,9 +566,11 @@ async function openDetail(id) {
     : !admin ? "" : m.status !== "done" ? "Chưa phân tích, khách chưa thấy ảnh này"
     : !m.verified ? "Nhãn do admin nhập tay"
     : `<span class="ok">Claude đã phân tích${m.verified_at ? ` (${esc(m.verified_at)} UTC)` : ""}</span>`;
+  // Giữ đúng chỗ và lót ảnh thu nhỏ (đã có sẵn từ lưới) trong lúc ảnh gốc đang tải
+  const size = m.width && m.height ? ` style="--w:${m.width};--h:${m.height};aspect-ratio:${m.width}/${m.height};background-image:url(${esc(m.thumb)})"` : "";
   d.className = "";
   d.innerHTML = `<div class="detail">
-    <div class="shot"><img src="${esc(m.url)}" alt="${esc(m.title || "Ảnh chưa phân tích")}"></div>
+    <div class="shot"><img src="${esc(m.url)}"${size} onload="this.style.backgroundImage=''" alt="${esc(m.title || "Ảnh chưa phân tích")}"></div>
     <div class="info">
       <div class="dhead"><h2>${esc(m.title || "(chưa phân tích)")}</h2>
         <button class="btn round" id="close" aria-label="Đóng">${ic("x")}</button></div>
@@ -784,12 +784,11 @@ document.addEventListener("paste", e => upload([...e.clipboardData.items].filter
 
 $("#q").oninput = e => { clearTimeout(deb); deb = setTimeout(() => {
   if (e.target.value.trim() === state.q.trim()) return;  // chỉ thêm bớt dấu cách
-  state.q = e.target.value; state.smart = ""; load(); toTop(); }, 250); };
+  state.q = e.target.value; load(); toTop(); }, 250); };
 $("#q").onkeydown = e => { if (e.key === "Enter" && matchMedia("(hover:none)").matches) e.target.blur(); };  // ẩn bàn phím điện thoại
 document.addEventListener("keydown", e => {
   if (e.key === "/" && !e.target.closest("input, dialog")) { e.preventDefault(); $("#q").focus(); }
 });
-$("#smart").onclick = () => setQuery($("#q").value, "1");
 
 // ---------- Giao diện sáng/tối, gợi ý ----------
 $("#theme").onclick = () => {

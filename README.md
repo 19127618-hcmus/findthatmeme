@@ -8,8 +8,8 @@ Người dùng ──> Web trên Vercel ──> Supabase (Postgres + Storage ả
 Máy của bạn: Claude Code ───────────────┘  thỉnh thoảng phân tích ảnh chưa có dữ liệu
 ```
 
-Tìm thường khớp theo chữ. Nút "Tìm nâng cao" tìm theo nghĩa: gõ "lo lắng" ra cả ảnh hoang mang, sợ hãi. Phần này dùng
-bảng nhóm nghĩa (`app/meanings.py`) và một model nhỏ chạy ngay trên Vercel, không cần API key.
+Tìm kiếm là hybrid: khớp chữ, bảng nhóm nghĩa (`app/meanings.py`) và vector từ một model nhỏ chạy ngay trên Vercel
+(`app/vectors.py`), không cần API key. Gõ "lo lắng" ra cả ảnh hoang mang, sợ hãi; gõ cả câu dài cũng được.
 Kết quả được chấm điểm, ảnh hợp nhất lên đầu (`app/ranking.py`).
 
 Web không tự phân tích ảnh. Ảnh mới nằm ở trạng thái "Chưa phân tích" cho đến khi bạn chạy phân tích ở máy local.

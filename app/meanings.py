@@ -1,11 +1,10 @@
-"""Bảng nhóm nghĩa tiếng Việt cho "Tìm nâng cao" (dùng ở app/semantic.py), do Claude biên soạn.
+"""Bảng nhóm nghĩa tiếng Việt cho tìm kiếm (dùng ở app/semantic.py), do Claude biên soạn.
 
 Mỗi dòng: `tên nhóm ~ nhóm gần nghĩa, nhóm gần nghĩa: từ, từ, ...`
 - Các từ trong một nhóm coi như cùng nghĩa. Quan hệ "~" tính hai chiều: tìm nhóm này ra thêm nhóm kia, xếp sau.
 - Khớp theo cụm dài nhất, nên cụm mang nghĩa khác phải có mặt ở nhóm đúng của nó
   ("buồn cười" ở nhóm buồn cười thì không bị hiểu là "buồn"). Cụm không nên hiểu theo nghĩa nào thì để ở IGNORE.
 - Một từ được ở nhiều nhóm. Viết thường, đúng dấu.
-Sửa bảng xong chạy `python -m tools.build_semantic` để cập nhật vector cho model.
 """
 
 GROUPS = """

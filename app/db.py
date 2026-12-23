@@ -52,15 +52,18 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memes_fts USING fts5(
     emotions, keywords, use_cases,
     tokenize = "unicode61 remove_diacritics 2"
 );
+CREATE TABLE IF NOT EXISTS meme_vectors (meme_id INTEGER PRIMARY KEY, vec TEXT NOT NULL);
 """
 # Postgres: chữ được bỏ dấu sẵn trong Python (fold). Bật RLS không kèm policy để API công khai của Supabase
 # không đọc được bảng nào; app kết nối bằng chủ sở hữu bảng nên không bị ảnh hưởng.
 FTS_PG = """
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
+CREATE TABLE IF NOT EXISTS meme_vectors (meme_id BIGINT PRIMARY KEY, vec extensions.vector(768) NOT NULL);
 CREATE TABLE IF NOT EXISTS memes_fts (rowid BIGINT PRIMARY KEY, doc TSVECTOR NOT NULL);
 CREATE INDEX IF NOT EXISTS memes_fts_doc ON memes_fts USING gin(doc);
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower ON users(lower(username));
 """ + "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n"
-              for t in ("memes", "memes_fts", "dup_pairs", "users", "sessions", "login_fails"))
+              for t in ("memes", "memes_fts", "meme_vectors", "dup_pairs", "users", "sessions", "login_fails"))
 
 JSON_FIELDS = ("characters", "emotions", "keywords_vi", "keywords_en", "use_cases", "user_tags")
 # Cột thêm dần sau này -> tự bổ sung cho DB cũ
@@ -119,7 +122,7 @@ def connect():
 
 def init(conn) -> None:
     from . import auth
-    if "blob_url" in conn.columns("memes"):
+    if conn.columns("meme_vectors"):  # bảng thêm sau cùng
         return  # đã là schema mới nhất - khởi động nguội trên Vercel chỉ tốn 1 lượt mạng
     script = SCHEMA + auth.SCHEMA + (FTS_PG if conn.kind == "pg" else FTS_SQLITE)
     # Khoá để hai máy chủ khởi động cùng lúc không tạo bảng chồng nhau
@@ -179,6 +182,7 @@ def delete_meme(conn, meme_id: int) -> bool:
     conn.batch([
         ("DELETE FROM memes WHERE id=?", (meme_id,)),
         ("DELETE FROM memes_fts WHERE rowid=?", (meme_id,)),
+        ("DELETE FROM meme_vectors WHERE meme_id=?", (meme_id,)),
         ("DELETE FROM dup_pairs WHERE status != 'merged' AND (a_id=? OR b_id=?)", (meme_id, meme_id)),
     ])
     storage.delete(row["filename"], row["blob_url"])
@@ -261,7 +265,7 @@ CARD_COLUMNS = ", ".join("m." + c for c in ("id", "filename", "blob_url", "title
 # Thêm các cột mà app/ranking.py chấm điểm
 SEARCH_COLUMNS = CARD_COLUMNS + "".join(", m." + c for c in ("description", "ocr_text", "template", "category", "characters",
                                                              "emotions", "keywords_en", "use_cases"))
-CARD_FIELDS = ("id", "url", "title", "user_tags", "status", "approved", "verified", "width", "height", "near")
+CARD_FIELDS = ("id", "url", "thumb", "title", "user_tags", "status", "approved", "verified", "width", "height", "near")
 CARD_KEYWORDS = 10
 
 
@@ -278,6 +282,7 @@ def row_to_dict(row) -> dict:
     d["verified"] = bool(d.get("verified"))
     d["approved"] = bool(d.get("approved", 1))
     d["url"] = d.pop("blob_url", None) or f"/uploads/{d['filename']}"
+    d["thumb"] = storage.thumb_name(d["url"])
     for k in ("phash", "dhash", "sha256"):
         d.pop(k, None)
     return d
@@ -312,8 +317,11 @@ def fts_insert(conn, row) -> tuple[str, list]:
 
 
 def reindex(conn, meme_id: int) -> None:
+    """Cập nhật chỉ mục chữ và vector. Gọi sau mỗi lần đổi nhãn hay tag."""
+    from . import vectors
     row = conn.execute("SELECT * FROM memes WHERE id=?", (meme_id,)).fetchone()
-    conn.batch([("DELETE FROM memes_fts WHERE rowid=?", (meme_id,)), fts_insert(conn, row)])
+    conn.batch([("DELETE FROM memes_fts WHERE rowid=?", (meme_id,)), fts_insert(conn, row),
+                *vectors.store_sql(conn, row_to_dict(row))])
 
 
 def save_analysis(conn, meme_id: int, r: dict, by_claude: bool = True) -> None:

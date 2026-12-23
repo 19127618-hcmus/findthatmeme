@@ -1,5 +1,8 @@
-"""Lọc và xếp hạng kết quả tìm kiếm. DB chỉ lọc thô ra ảnh có ít nhất một từ (db.search_sql), còn lại làm ở đây nên
-SQLite và Postgres cho cùng một thứ tự.
+"""Lọc và xếp hạng kết quả tìm kiếm hybrid. DB chỉ lọc thô ra ảnh có ít nhất một từ hoặc có vector gần câu tìm
+(vectors.candidates), còn lại làm ở đây nên SQLite và Postgres cho cùng một thứ tự.
+
+Điểm = khớp chữ + bảng nghĩa (app/semantic.py) + vector. Ảnh khớp chữ được vector đẩy lên hoặc xuống một chút; ảnh chỉ gần
+nghĩa theo vector vẫn hiện, nhờ đó câu dài kiểu "bị sếp giao việc lúc 5 giờ chiều" cũng ra ảnh đúng ý.
 
 Câu tìm được tách thành các ý (semantic.Table.units): "con mèo đang ngủ" -> "mèo" + "ngủ".
 - Khớp chặt: ý nào cũng có trong ảnh, đúng dấu, đủ từ, các từ của một ý nằm liền nhau ("cố lên" không khớp "cố ... lên").
@@ -31,8 +34,13 @@ LOOSE = 0.3             # khớp lỏng
 EXTRA = 0.12            # phần cộng thêm từ mỗi trường khác cũng khớp
 MEANING_BOOST = 0.15    # ảnh khớp chữ mà cũng đúng nghĩa thì được cộng thêm
 MEANING_ONLY = 0.8      # ảnh chỉ gần nghĩa: đứng dưới ảnh có tag đúng chữ, trên ảnh chỉ nhắc thoáng qua
-MISSING = 0.45          # ảnh thiếu một ý trong câu tìm, chỉ thêm vào khi có quá ít ảnh đủ ý
-FEW = 8                 # dưới ngần này ảnh là quá ít
+MISSING = 0.45          # ảnh thiếu một ý trong câu tìm
+FEW = 8                 # dưới ngần này ảnh khớp chặt thì mới dùng khớp lỏng
+COS_LOW, COS_HIGH = 0.05, 0.45  # độ gần của vector (cos) quy về 0..1 trong khoảng này
+VECTOR_BOOST = 0.05     # ảnh đã khớp chữ hoặc bảng nghĩa được cộng nhiều nhất chừng này; cao hơn thì ảnh trùng đúng tag bị đẩy xuống
+VECTOR_ONLY = 0.7       # ảnh chỉ gần nghĩa theo vector
+MIN_COS = 0.22          # và phải gần ít nhất chừng này; chữ gõ bừa cũng đạt khoảng 0.20
+CUT = 0.15              # bỏ ảnh có điểm dưới chừng này so với ảnh đứng đầu
 
 _fold = lru_cache(maxsize=16384)(fold)
 
@@ -144,48 +152,41 @@ def _average(q: Query, parts: list[float]) -> float:
     return sum(rest) / len(rest) * (SCATTERED if len(parts) > 1 else 1.0)
 
 
-def search(q: str, memes: list[dict], smart: bool = False, guess=None, everything=None) -> list[dict]:
-    """Lọc và sắp memes từ hợp nhất đến kém nhất, bằng điểm thì ảnh mới trước.
-    Ảnh gần nghĩa (kèm "near" = các tag gần nghĩa) được thêm khi smart, hoặc khi tìm thường ra quá ít ảnh. Chữ và nghĩa được
-    xét theo từng ý: "chó cười" ra ảnh Doge (chó theo nghĩa) cười gượng (cười theo chữ).
-    guess: hàm đoán nhóm nghĩa cho từ lạ, chỉ truyền khi smart vì phải chạy model.
-    everything: hàm lấy cả kho, chỉ gọi khi memes mới là ảnh đã lọc thô mà có quá ít ảnh khớp chặt."""
+def search(q: str, memes: list[dict]) -> list[dict]:
+    """Lọc và sắp memes từ hợp nhất đến kém nhất, bằng điểm thì ảnh mới trước. memes: dict từ db.row_to_dict, kèm "cos" nếu có vector.
+    Chữ và bảng nghĩa được xét theo từng ý: "chó cười" ra ảnh Doge (chó theo nghĩa) cười gượng (cười theo chữ).
+    Ảnh không đủ ý theo chữ được kèm "near" = các tag gần nghĩa."""
     query = Query(q)
     if not query.words:
         return []
     texts = [literal(query, m) for m in memes]
     exact = sum(bool(whole or all(parts)) for whole, parts, _ in texts)
-    use_meaning = smart or exact < FEW
-    if use_meaning and everything:
-        return search(q, everything(), smart, guess)
-    guessed = guess(" ".join(query.words)) if guess and not any(g for _, g in query.units) else set()
-    full, partial = [], []
+    out = []
     for m, (whole, parts, loose) in zip(memes, texts):
         near: dict[str, float] = {}
-        strict = bool(whole or all(parts))
         total = max(whole, _average(query, parts) if all(parts) else 0.0)
-        if use_meaning:
-            mixed, best = [], 0.0
-            for part, (_, groups) in zip(parts, query.units):
-                sense, tags = semantic.meaning(groups, m) if groups else (0.0, {})
-                mixed.append(part + MEANING_BOOST * sense if part >= MEANING_ONLY * sense - MEANING_BOOST * sense
-                             else MEANING_ONLY * sense)
-                if groups.isdisjoint(semantic.SUBJECTS):
-                    near |= tags
-            if guessed:
-                sense, near = semantic.meaning(guessed, m)
-                best = MEANING_ONLY * sense
-            if all(mixed):
-                total = max(total + (MEANING_BOOST if total else 0) * min(mixed), _average(query, mixed))
-            elif not total and _worth(query, mixed):
-                partial.append((MISSING * _average(query, mixed), m, near))
-            total = max(total, best, loose if exact < FEW else 0.0)
+        strict, mixed = bool(total), []
+        for part, (_, groups) in zip(parts, query.units):
+            sense, tags = semantic.meaning(groups, m) if groups else (0.0, {})
+            mixed.append(max(part + MEANING_BOOST * sense if part else 0.0, MEANING_ONLY * sense))
+            if groups.isdisjoint(semantic.SUBJECTS):
+                near |= tags
+        if all(mixed):
+            total = max(total + (MEANING_BOOST if total else 0) * min(mixed), _average(query, mixed))
+        elif not total and _worth(query, mixed):
+            total = MISSING * _average(query, mixed)
+        total = max(total, loose if exact < FEW else 0.0)
+        cos = m.get("cos") or 0.0
+        close = min(max((cos - COS_LOW) / (COS_HIGH - COS_LOW), 0.0), 1.0)
         if total:
-            full.append((total, m, {} if strict else near))
-    if len(full) < FEW:
-        full += sorted(partial, key=lambda x: -x[0])[:FEW]
-    full.sort(key=lambda x: (-x[0], -x[1]["id"]))
-    return [m | {"near": sorted(near, key=lambda k: -near[k])[:3]} if near else m for _, m, near in full]
+            total += VECTOR_BOOST * close
+        elif cos >= MIN_COS:
+            total = VECTOR_ONLY * close
+        if total:
+            out.append((total, m, {} if strict else near))
+    out.sort(key=lambda x: (-x[0], -x[1]["id"]))
+    return [m | {"near": sorted(near, key=lambda k: -near[k])[:3]} if near else m
+            for total, m, near in out if total >= CUT * out[0][0]]
 
 
 def _worth(q: Query, mixed: list[float]) -> bool:

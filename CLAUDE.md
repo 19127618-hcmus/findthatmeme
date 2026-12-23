@@ -1,7 +1,7 @@
 # FindThatMeme
 
 Website lưu trữ và tìm kiếm meme (FastAPI). Web chạy trên **Vercel**; DB (Postgres) và ảnh (Storage, bucket `memes`) ở **Supabase**.
-Web KHÔNG tự phân tích ảnh và không dùng API key nào; nút "Tìm nâng cao" chạy một model chữ nhỏ ngay trên Vercel. **Thỉnh thoảng Claude Code chạy ở máy này để phân tích
+Web KHÔNG tự phân tích ảnh và không dùng API key nào; tìm kiếm chạy một model chữ nhỏ ngay trên Vercel. **Thỉnh thoảng Claude Code chạy ở máy này để phân tích
 những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì bỏ qua), nhập ảnh từ `inbox/`, và xử lý ảnh trùng.**
 
 ## Cấu trúc
@@ -9,7 +9,7 @@ những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì b
 - `app/config.py` – chọn chế độ: có `SUPABASE_DB_URL` → cloud; không có → local (`data/memes.db` + `data/uploads/`)
 - `app/db.py` – schema, tìm kiếm không dấu, sổ ảnh trùng · `app/pg.py` – kết nối Postgres, dịch cú pháp SQLite · `app/storage.py` – lưu ảnh
 - `app/tagger.py` – danh mục (`CATEGORIES`) và chuẩn hoá JSON tag
-- `app/ranking.py` – chấm điểm xếp hạng kết quả tìm · `app/semantic.py` – tìm nâng cao · `app/meanings.py` – bảng nhóm nghĩa · `app/guess.py` + `app/model/` – model đoán từ lạ
+- `app/ranking.py` – chấm điểm xếp hạng kết quả tìm · `app/vectors.py` + `app/model/` – vector nghĩa · `app/semantic.py` + `app/meanings.py` – bảng nhóm nghĩa
 - `tools/memes.py` – CLI cho Claude · `tools/push_cloud.py` – đẩy kho local lên cloud lần đầu
 - `data/uploads/` – ở chế độ cloud chỉ là cache/backup, CLI tự tải ảnh còn thiếu về · `inbox/` – nơi người dùng thả ảnh thủ công
 - `.env` – chứa token: **không đọc, không in nội dung file này ra**; chỉ sửa đúng dòng cần sửa bằng `sed`
@@ -75,7 +75,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 - `original_name` (tên file gốc) thường chứa gợi ý nội dung – đọc nó khi gắn tag.
 
 ## Xếp hạng kết quả (`app/ranking.py`)
-- DB chỉ lọc thô ảnh có ít nhất một từ; lọc thật và thứ tự do `ranking.search` làm, giống nhau ở SQLite và Postgres.
+- DB chỉ lọc thô ảnh có ít nhất một từ hoặc nằm trong `NEAREST` ảnh gần nghĩa nhất; lọc thật và thứ tự do `ranking.search` làm, giống nhau ở SQLite và Postgres.
 - Câu tìm được tách thành các ý (`semantic.Table.units`), bỏ từ đệm (`FILLER`): "con mèo đang ngủ" → mèo + ngủ.
   Khớp chặt: đủ mọi ý, đúng dấu, các từ của một ý nằm liền nhau. Khớp lỏng (rải rác, sai dấu, mới gõ nửa từ) chỉ dùng khi quá ít ảnh khớp chặt (`FEW`).
 - Con vật (`SUBJECTS`) chỉ là điều kiện có/không, thứ tự do các ý còn lại quyết định.
@@ -85,16 +85,18 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   Điểm thấp: chỉ nhắc trong mô tả/`use_cases`, hoặc nằm trong từ ghép khác nghĩa ("buồn" trong "buồn ngủ", theo `meanings.py`).
 - Vì vậy khi gắn tag, thứ tự `keywords_vi` và từ trong `title`, `emotions` quyết định ảnh đứng ở đâu.
 
-## Tìm nâng cao (`/api/memes?smart=1`)
-- Tìm thường khớp chữ; ra dưới `FEW` ảnh thì tự thêm ảnh gần nghĩa theo bảng (kèm `near`), không chạy model. Bấm nút thì luôn thêm ảnh gần nghĩa,
-  từ lạ thì hỏi model. Chữ và nghĩa được chấm theo từng ý rồi gộp lại; ảnh gần nghĩa đứng dưới ảnh có tag đúng chữ nhưng trên ảnh chỉ nhắc thoáng qua.
-- Câu tìm và tag của ảnh đều được đổi ra nhóm nghĩa theo bảng `app/meanings.py`; không lưu gì trong DB nên `save`/sửa tag là có hiệu lực ngay.
-  Câu tìm không có từ nào trong bảng thì model (gte-multilingual-base int8, đã cắt từ vựng) đoán nhóm, dưới `MIN_COS` thì bỏ.
-- Sau khi phân tích ảnh mới: `.venv/bin/python -m tools.build_semantic --missing` liệt kê cảm xúc/tag thủ công chưa có trong bảng.
-  Thêm từ đáng thêm vào đúng nhóm rồi chạy `.venv/bin/python -m tools.build_semantic` để cập nhật `app/model/terms.npz`.
+## Tìm kiếm hybrid (`/api/memes?q=`)
+- Mọi câu tìm đều chấm bằng ba nguồn rồi cộng thành một điểm (`ranking.search`): khớp chữ, bảng nghĩa `app/meanings.py` (hiểu tiếng lóng),
+  và vector (gte-multilingual-base int8, đã cắt từ vựng; hiểu câu dài và từ không có trong bảng). Không có nút hay chế độ riêng.
+- Vector ảnh nằm ở bảng `meme_vectors` (pgvector trên Supabase, chữ JSON ở SQLite), tự tính lại trong `db.reindex` khi `save`, sửa nhãn, sửa tag.
+  Thiếu hay lỗi thì ảnh vẫn tìm được bằng chữ; bù bằng `.venv/bin/python -m tools.memes vectors`.
+- Đổi model, `vectors.parts` thì chạy `tools.build_semantic --center` rồi `tools.memes vectors --all`, không thì vector cũ và mới không so được với nhau.
+- Model lỗi thì tìm bằng chữ và bảng nghĩa. Bảng nghĩa không lưu gì trong DB nên sửa bảng là có hiệu lực ngay.
+- Sau khi phân tích ảnh mới: `.venv/bin/python -m tools.build_semantic --missing` liệt kê cảm xúc/tag thủ công chưa có trong bảng;
+  thêm từ đáng thêm vào đúng nhóm.
 - `app/model/model.onnx` chỉ có cấu trúc, trọng số nằm ở `weights.*` để onnxruntime map thẳng từ đĩa (nạp cả khối vào RAM tốn thêm ~250MB, đỉnh ~800MB).
-  Đừng gộp lại, đừng bật lại prepacking/arena trong `guess.py`.
-- Không import `guess` ở đầu `main.py`: tìm thường và khởi động không được phải nạp model (`semantic` chỉ là bảng chữ, import được).
+  Đừng gộp lại, đừng bật lại prepacking/arena trong `vectors.py`.
+- Model chỉ được nạp ở lượt tìm đầu tiên (`vectors._load`), không nạp lúc khởi động: mở trang chủ không cần tới nó.
 - Vercel giới hạn 500MB mỗi function, hiện dùng khoảng 365MB; file trong `app/model/` phải dưới 100MB mỗi file (GitHub).
 
 ## JSON khi `save`
@@ -147,6 +149,8 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Trang chủ và logo được CDN của Vercel giữ sẵn, tự làm mới khi deploy. Không đặt cache kiểu đó cho `/api/*` (kết quả tuỳ người xem).
 - Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.
+- Lưới hiện ảnh thu nhỏ WebP (`thumb/<tên>.webp` cạnh ảnh gốc, `storage.make_thumb`; GIF thành WebP động), tự tạo khi đăng/nhập ảnh, thiếu thì web dùng ảnh gốc.
+  Xem chi tiết, copy, chia sẻ, tải về phải luôn dùng ảnh gốc (`url`). Bù ảnh thiếu: `tools.memes thumbs`. Đổi cỡ/chất lượng thì phải đổi tên thư mục vì trình duyệt giữ ảnh 1 năm.
 - Tag thủ công của người dùng (`user_tags`) không bao giờ bị ghi đè khi `save`.
 - Admin bấm "Sửa nhãn" rồi lưu (`PUT /api/memes/{id}/labels`) thì ảnh thành `done`, `todo` bỏ qua ảnh đó. Khác tag thủ công, nhãn sửa tay **bị ghi đè**
   nếu `save` lại, nên chỉ phân tích lại ảnh `done` khi người dùng yêu cầu.

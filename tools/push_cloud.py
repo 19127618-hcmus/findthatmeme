@@ -9,7 +9,7 @@ Cần SUPABASE_DB_URL, SUPABASE_URL, SUPABASE_SECRET_KEY trong .env. Bị ngắt
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from app import config, db, storage
+from app import config, db, storage, vectors
 
 
 def main() -> None:
@@ -71,7 +71,7 @@ def push_one(dst, row: dict) -> None:
     row["blob_url"] = storage.put(row["filename"], (config.UPLOAD_DIR / row["filename"]).read_bytes())
     cols = ", ".join(row)
     dst.batch([(f"INSERT INTO memes({cols}) VALUES ({', '.join('?' * len(row))})", list(row.values())),
-               db.fts_insert(dst, row)])
+               db.fts_insert(dst, row), *vectors.store_sql(dst, db.row_to_dict(row))])
 
 
 if __name__ == "__main__":

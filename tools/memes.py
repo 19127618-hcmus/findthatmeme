@@ -10,17 +10,20 @@ Làm việc trên kho cloud nếu .env có SUPABASE_DB_URL, không thì trên da
     .venv/bin/python -m tools.memes dupes            # quét cả kho, ghi vào sổ trùng, liệt kê cặp chưa xử lý
     .venv/bin/python -m tools.memes different <id> <id>         # đã xem: không trùng, đừng báo lại
     .venv/bin/python -m tools.memes merge <id giữ> <id xoá>     # trùng thật: giữ 1, XOÁ HẲN ảnh kia
+    .venv/bin/python -m tools.memes thumbs           # tạo ảnh thu nhỏ WebP cho ảnh còn thiếu
+    .venv/bin/python -m tools.memes vectors [--all]  # tính vector tìm kiếm cho ảnh còn thiếu (--all: tính lại cả kho)
     .venv/bin/python -m tools.memes approvals | approve <id..> | reject <id..>
 """
 
 import json
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image
 
-from app import config, db, imghash, storage, tagger
+from app import config, db, imghash, storage, tagger, vectors
 
 INBOX = config.ROOT / "inbox"
 PREVIEWS = config.DATA_DIR / "previews"
@@ -147,6 +150,38 @@ def cmd_dupes():
     print(f"{len(pairs)} cặp cần xem" if pairs else "Không có cặp trùng nào chưa xử lý")
 
 
+def cmd_thumbs():
+    """Ảnh mới tự có ảnh thu nhỏ khi nhập/đăng; lệnh này bù cho ảnh cũ hoặc lần tạo bị lỗi."""
+    have = storage.existing_thumbs()
+    rows = [r for r in conn.execute("SELECT id, filename, blob_url FROM memes ORDER BY id").fetchall()
+            if storage.thumb_name(r["filename"]) not in have]
+
+    def make(r) -> bool:
+        try:
+            return storage.put_thumb(r["filename"], storage.local_path(r["filename"], r["blob_url"]).read_bytes())
+        except Exception as e:
+            print(f"#{r['id']}: không đọc được ảnh gốc: {e}")
+            return False
+
+    with ThreadPoolExecutor(6) as pool:
+        ok = list(pool.map(make, rows))
+    print(f"Đã có sẵn {len(have)}, tạo mới {sum(ok)}/{len(rows)}")
+    if not all(ok):
+        print("Chưa có ảnh thu nhỏ (web dùng ảnh gốc): " + ", ".join(f"#{r['id']}" for r, o in zip(rows, ok) if not o))
+
+
+def cmd_vectors(*flags):
+    """`save` và sửa nhãn tự cập nhật vector; lệnh này bù cho ảnh cũ hoặc lần tính bị lỗi."""
+    missing = "" if "--all" in flags else " AND id NOT IN (SELECT meme_id FROM meme_vectors)"
+    rows = conn.execute(f"SELECT * FROM memes WHERE status = 'done'{missing} ORDER BY id").fetchall()
+    with ThreadPoolExecutor(4) as pool:
+        jobs = list(pool.map(lambda r: vectors.store_sql(conn, db.row_to_dict(r)), rows))
+    done = [j for j in jobs if len(j) > 1]
+    for i in range(0, len(done), 50):
+        conn.batch([stmt for job in done[i:i + 50] for stmt in job])
+    print(f"Đã tính vector cho {len(done)}/{len(rows)} ảnh")
+
+
 def cmd_different(a, b):
     print("Đã ghi: không trùng" if db.mark_different(conn, int(a), int(b)) else "Cặp này không có trong sổ (chạy dupes trước)")
 
@@ -187,7 +222,7 @@ def cmd_save(meme_id, src):
 
 if __name__ == "__main__":
     cmds = {"stats": cmd_stats, "inbox": cmd_inbox, "todo": cmd_todo, "show": cmd_show, "save": cmd_save,
-            "different": cmd_different, "merge": cmd_merge, "import": cmd_import, "dupes": cmd_dupes,
+            "different": cmd_different, "merge": cmd_merge, "import": cmd_import, "dupes": cmd_dupes, "thumbs": cmd_thumbs, "vectors": cmd_vectors,
             "approvals": cmd_approvals, "approve": cmd_approve, "reject": cmd_reject}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         sys.exit(__doc__)

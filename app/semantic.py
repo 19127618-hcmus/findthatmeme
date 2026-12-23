@@ -1,9 +1,8 @@
-"""Tìm nâng cao: tìm theo nghĩa. Tìm thường chỉ dùng bảng nghĩa (table) để xếp hạng, không chạy model.
+"""Bảng nghĩa: phần "gần nghĩa" do người soạn của tìm kiếm hybrid, đi cùng vector (app/vectors.py) và khớp chữ (app/ranking.py).
 
 1. Câu tìm được tách thành các cụm có trong bảng nhóm nghĩa (app/meanings.py).
-2. Không cụm nào có trong bảng thì model nhỏ (app/model, chạy ngay trên máy chủ) đoán nhóm gần nhất.
-3. Tag, tiêu đề, nhân vật của từng ảnh cũng được tách theo bảng đó; ảnh cùng nhóm hoặc nhóm lân cận là ảnh gần nghĩa.
-Không lưu gì trong DB, nên ảnh vừa `save` hoặc vừa sửa tag là tìm được ngay.
+2. Tag, tiêu đề, nhân vật của từng ảnh cũng được tách theo bảng đó; ảnh cùng nhóm hoặc nhóm lân cận là ảnh gần nghĩa.
+Bảng hiểu tiếng lóng tốt hơn model; từ không có trong bảng thì vector lo. Không lưu gì trong DB nên sửa bảng là có hiệu lực ngay.
 """
 
 from functools import lru_cache
