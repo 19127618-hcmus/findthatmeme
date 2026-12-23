@@ -72,17 +72,25 @@ def _set_cookie(request: Request, response: Response, token: str) -> None:
                         samesite="lax", secure=config.ON_VERCEL or request.url.scheme == "https")
 
 
+def _create_user(body: Credentials) -> int:
+    err = auth.validate(body.username, body.password)
+    if err:
+        raise HTTPException(400, err)
+    taken = HTTPException(409, "Tên đăng nhập đã có người dùng")
+    if conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (body.username,)).fetchone():
+        raise taken
+    try:
+        return auth.create_user(conn, body.username, body.password)
+    except sqlite3.IntegrityError:  # hai người cùng đăng ký một tên vào cùng lúc
+        raise taken
+
+
 @app.post("/api/auth/register")
 def register(body: Credentials, request: Request, response: Response):
     if not config.ALLOW_REGISTER:
         raise HTTPException(403, "Đang tạm đóng đăng ký")
-    err = auth.validate(body.username, body.password)
-    if err:
-        raise HTTPException(400, err)
     with lock:
-        if conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (body.username,)).fetchone():
-            raise HTTPException(409, "Tên đăng nhập đã có người dùng")
-        uid = auth.create_user(conn, body.username, body.password)
+        uid = _create_user(body)
         _set_cookie(request, response, auth.create_session(conn, uid))
     return {"id": uid, "username": body.username, "role": "user"}
 
@@ -142,6 +150,54 @@ def change_password(body: PasswordChange, request: Request, user=Depends(require
 @app.get("/api/auth/me")
 def me(user=Depends(current_user)):
     return user or {}
+
+
+# ---------- Quản lý người dùng (admin) ----------
+
+class PasswordIn(BaseModel):
+    password: str
+
+
+def member(user_id: int, user=Depends(require_admin)) -> int:
+    """Web chỉ quản lý tài khoản thành viên. Tạo, cấp quyền hay đụng tới admin phải làm từ terminal (tools/users.py)."""
+    with lock:
+        row = conn.execute("SELECT role FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Tài khoản này không còn nữa")
+    if row["role"] != "user":
+        raise HTTPException(403, "Tài khoản admin chỉ quản lý được từ terminal")
+    return user_id
+
+
+@app.get("/api/users")
+def list_users(user=Depends(require_admin)):
+    with lock:
+        return auth.list_users(conn)
+
+
+@app.post("/api/users")
+def add_user(body: Credentials, user=Depends(require_admin)):
+    with lock:
+        uid = _create_user(body)
+    return {"id": uid, "username": body.username, "role": "user"}
+
+
+@app.put("/api/users/{user_id}/password")
+def reset_password(body: PasswordIn, user_id: int = Depends(member)):
+    err = auth.validate_password(body.password)
+    if err:
+        raise HTTPException(400, err)
+    with lock:
+        auth.change_password(conn, user_id, body.password)
+    return {"ok": True}
+
+
+@app.delete("/api/users/{user_id}")
+def delete_user(user_id: int = Depends(member)):
+    with lock:
+        if not auth.delete_user(conn, user_id):
+            raise HTTPException(404, "Tài khoản này không còn nữa")
+    return {"ok": True}
 
 
 @app.get("/api/config")

@@ -44,11 +44,14 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 |---|---|
 | Khách | xem, tìm kiếm, copy/tải ảnh **đã duyệt** |
 | user | + đăng ảnh (`approved=0`, chờ admin duyệt), xem & rút lại ảnh chờ duyệt của mình |
-| admin | + duyệt/từ chối, sửa tay mọi nhãn (nút "Sửa nhãn") và tag thủ công, yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; ảnh admin đăng không cần duyệt |
+| admin | + duyệt/từ chối, sửa tay mọi nhãn (nút "Sửa nhãn") và tag thủ công, yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; quản lý người dùng; ảnh admin đăng không cần duyệt |
 
 - Ảnh user đăng: admin duyệt trên web → Claude phân tích ở lần chạy local sau → ảnh hiện công khai.
 - Ảnh nhập từ `inbox/` (Claude làm) coi như admin đăng: `approved=1`.
 - Ai đăng nhập cũng tự đổi được mật khẩu trên web (bấm tên tài khoản → Đổi mật khẩu); đổi xong thì các thiết bị khác bị đăng xuất.
+- Admin quản lý tài khoản trên web (bấm tên tài khoản → Quản lý người dùng, API `/api/users`): chỉ tạo, đặt lại mật khẩu, xoá **thành viên**.
+  **Web không được có đường nào tạo, cấp quyền hay sửa tài khoản admin**: việc đó chỉ làm từ terminal. Xoá tài khoản thì ảnh đã đăng vẫn ở lại kho (`uploaded_by` = NULL).
+- Điều kiện tên/mật khẩu nằm ở `app/auth.py` và `RULES` trong `static/index.html`: sửa thì sửa cả hai.
 - Tạo/quản lý admin: người dùng tự chạy `.venv/bin/python -m tools.users create-admin <tên>` (mật khẩu nhập ẩn).
   **Claude không tự đặt hay hỏi mật khẩu của người dùng.** Lệnh khác: `list`, `set-role`, `reset-password`.
 - Nếu người dùng nhờ Claude duyệt ảnh chờ admin: `tools.memes approvals` → xem ảnh → `approve <id..>` / `reject <id..>`

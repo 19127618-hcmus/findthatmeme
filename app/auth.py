@@ -2,7 +2,8 @@
 
 - Khách (chưa đăng nhập): xem, tìm kiếm, copy ảnh.
 - user: + đăng ảnh (ảnh chờ admin duyệt mới hiện công khai), xoá ảnh chờ duyệt của chính mình.
-- admin: + duyệt/từ chối, sửa tag, yêu cầu gắn tag lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào.
+- admin: + duyệt/từ chối, sửa tag, yêu cầu gắn tag lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào,
+  tạo/xoá tài khoản thành viên và đặt lại mật khẩu cho họ. Admin chỉ tạo được từ terminal (tools/users.py).
 """
 
 import hashlib
@@ -70,6 +71,20 @@ def create_user(conn, username: str, password: str, role: str = "user") -> int:
     return uid
 
 
+def list_users(conn) -> list[dict]:
+    return [dict(r) for r in conn.execute("""SELECT u.id, u.username, u.role, u.created_at,
+        (SELECT COUNT(*) FROM memes m WHERE m.uploaded_by = u.id) AS memes,
+        (SELECT COUNT(*) FROM memes m WHERE m.uploaded_by = u.id AND m.approved = 0) AS pending
+        FROM users u ORDER BY CASE WHEN u.role = 'admin' THEN 0 ELSE 1 END, u.id DESC""")]
+
+
+def delete_user(conn, user_id: int) -> bool:
+    """Xoá tài khoản và đăng xuất ngay. Ảnh người đó đã đăng vẫn ở lại kho, chỉ không còn tên người đăng."""
+    return conn.batch([("UPDATE memes SET uploaded_by=NULL WHERE uploaded_by=?", (user_id,)),
+                       ("DELETE FROM sessions WHERE user_id=?", (user_id,)),
+                       ("DELETE FROM users WHERE id=?", (user_id,))])[-1].rowcount > 0
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -88,8 +103,8 @@ def delete_session(conn, token: str) -> None:
     conn.commit()
 
 
-def change_password(conn, user_id: int, password: str, keep_token: str) -> None:
-    """Đổi mật khẩu và đăng xuất mọi thiết bị khác, chỉ giữ phiên đang dùng."""
+def change_password(conn, user_id: int, password: str, keep_token: str = "") -> None:
+    """Đổi mật khẩu và đăng xuất mọi thiết bị khác, chỉ giữ phiên đang dùng (admin đặt lại hộ thì không giữ phiên nào)."""
     conn.batch([("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user_id)),
                 ("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (user_id, _token_hash(keep_token)))])
 
