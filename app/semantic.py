@@ -107,7 +107,7 @@ def meaning(groups: set[str], m: dict) -> tuple[float, dict[str, float]]:
     t = table()
     idea = t.expand(groups)
     texts = {k: IN_TITLE for k in [m["title"] or "", *m["characters"]] if k}
-    tags = {k: 1.0 for k in m["keywords_vi"]} | {k: STRONG for k in m["emotions"] + m["user_tags"]}
+    tags = {k: 1.0 for k in m["keywords_vi"] + m["appearance"]} | {k: STRONG for k in m["emotions"] + m["user_tags"]}
     scores = {k: s for k, w in (texts | tags).items()
               if (s := w * max((idea.get(g, 0) * sure for g, sure in t.tag(k).items()), default=0))}
     if not scores or max(scores.values()) < NEIGHBOR * STRONG and len(scores) < MIN_TAGS:

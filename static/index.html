@@ -147,8 +147,14 @@
   .k { margin-top:2px; font-size:12px; color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .copybtn { min-height:34px; padding:6px 11px; border-radius:10px; font-size:13px; flex:none; }
   .badge { position:absolute; z-index:1; top:16px; left:16px; display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--float); color:var(--ink); pointer-events:none; }
-  .badge.len { left:auto; right:16px; font-variant-numeric:tabular-nums; }
+  .badge.len { left:auto; right:58px; top:22px; font-variant-numeric:tabular-nums; }
   .badge .ic { width:12px; height:12px; } .badge.ok { color:var(--mint); } .badge.warn { color:var(--warn); }
+  /* Nút lưu (tim) ở góc ảnh. Máy có chuột: chỉ hiện khi di vào thẻ hoặc ảnh đã lưu */
+  .savebtn { position:absolute; z-index:2; top:14px; right:14px; width:38px; height:38px; display:grid; place-items:center; border-radius:50%; background:var(--float); color:var(--ink);
+             transition:opacity .15s var(--std), transform .15s var(--std); } .savebtn:active { transform:scale(.9); }
+  [data-save][aria-pressed="true"] .ic { fill:var(--danger); stroke:var(--danger); }
+  @media (hover:hover) { .savebtn[aria-pressed="false"] { opacity:0; } .card:hover .savebtn, .savebtn:focus-visible { opacity:1; }
+    .badge.len { transition:right .15s var(--std); } .card:not(:hover):not(:focus-within):has(.savebtn[aria-pressed="false"]) .len { right:16px; } }
   .empty { color:var(--ink-2); text-align:center; padding:64px 16px; }
   #more { min-height:44px; margin:8px auto 24px; color:var(--ink-2); text-align:center; }
 
@@ -192,12 +198,13 @@
   .thinking .spark { animation:twinkle .9s ease-in-out infinite; }
   @keyframes twinkle { 50% { transform:scale(.65) rotate(45deg); opacity:.55; } }
   .thinking { display:inline-flex; align-items:center; gap:7px; color:var(--accent); font-weight:500; }
+  .near .ic { width:12px; height:12px; margin-right:4px; vertical-align:-2px; }
   .near .spark { width:11px; height:11px; margin-right:3px; vertical-align:-1px; }
   #q { flex:1; min-width:0; height:42px; padding:0; border:0; outline:0; background:none; font-size:16px; } #q::placeholder { color:var(--ink-3); opacity:1; }
   #q::-webkit-search-cancel-button { cursor:pointer; }
 
   dialog { width:calc(100% - 32px); max-width:940px; max-height:calc(100dvh - 32px); padding:0; border:1px solid var(--line); border-radius:24px; background:var(--panel); color:var(--ink); box-shadow:0 30px 80px -20px var(--shadow); overscroll-behavior:contain; }
-  dialog.narrow { max-width:400px; }
+  dialog:focus { outline:none; } dialog.narrow { max-width:400px; }
   dialog[open] { animation:pop .35s var(--out); } dialog::backdrop { background:rgba(0,0,0,.5); backdrop-filter:blur(6px); }
   @keyframes pop { from { opacity:0; transform:translateY(14px) scale(.98); } }
   /* Bấm ảnh trên lưới: như camera lao vào thẻ. Thẻ lớn thành hộp thoại, lưới phóng theo; đóng thì lùi ra đúng thẻ cũ (hàm morph) */
@@ -210,9 +217,8 @@
   @keyframes was { 0%, 45% { box-shadow:0 0 0 3px var(--accent); } 100% { box-shadow:0 0 0 3px transparent; } }
   dialog h2 { margin:0 0 6px; font-size:21px; font-weight:700; letter-spacing:-.035em; line-height:1.3; text-wrap:balance; }
   .pad { padding:24px; }
-  .detail { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; padding:12px; }
+  .detail { --mh:calc(100dvh - 60px); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; padding:12px; }
   .shot { position:sticky; top:12px; align-self:start; display:grid; place-items:center; border-radius:16px; background:var(--tile); overflow:hidden; }
-  .shot { --mh:calc(100dvh - 60px); }
   .shot :is(img, video) { display:block; width:min(100%, var(--w) * 1px, var(--mh) * var(--w) / var(--h)); max-width:100%; max-height:var(--mh); background:center/100% 100% no-repeat; }
   .info { padding:12px 12px 12px 0; min-width:0; }
   .dhead { display:flex; align-items:flex-start; gap:12px; } .dhead h2 { flex:1; min-width:0; padding-top:5px; }
@@ -263,10 +269,30 @@
     .search { padding-left:16px; }
   }
   @media (max-width:700px) {
-    .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .shot { --mh:50dvh; } .info { padding:12px 8px; }
+    .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .detail { --mh:50dvh; } .info { padding:12px 8px; }
     .duprow { grid-template-columns:1fr 1fr; } .duprow img { height:150px; } .dupinfo { grid-column:1 / -1; }
     dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; } dialog.narrow { max-width:none; }
     .brand small, .who, #uploadBtn span { display:none; } #uploadBtn, #meBtn { width:38px; padding:0; } .mename { display:block; }
+  }
+  /* Chi tiết ảnh trên PC, chia theo tỉ lệ ảnh (shapeOf). Khung ảnh ôm sát ảnh (--iw), hộp thoại rộng theo; ảnh nhỏ được phóng tối đa 1,5 lần.
+     tall, square: ảnh bên trái đứng yên, thông tin bên phải cuộn riêng · wide: ảnh nằm trên, bên dưới là mô tả cạnh các nút, rồi nhãn chia đều hai cột */
+  @media (min-width:701px) {
+    dialog:has(> .tall, > .square, > .wide) { width:fit-content; max-width:calc(100% - 32px); }
+    .detail:is(.tall, .square, .wide) .shot { position:static; align-self:stretch; }
+    .detail:is(.tall, .square, .wide) .shot :is(img, video) { width:var(--iw); }
+    .detail:is(.tall, .square) { --mh:min(100dvh - 60px, 900px); --side:clamp(300px, 34vw, 400px); --iw:min(var(--w) * 1.5px, var(--mh) * var(--w) / var(--h), 100vw - 78px - var(--side));
+      grid-template-columns:max(var(--iw), 280px) var(--side); }
+    .detail.tall { --side:clamp(300px, 38vw, 440px); }
+    .detail:is(.tall, .square) .shot { min-height:min(560px, var(--mh)); }
+    .detail:is(.tall, .square) .info { height:0; min-height:100%; padding-top:0; overflow-y:auto; overscroll-behavior:contain; }  /* chiều cao do khung ảnh quyết định */
+    .detail:is(.tall, .square) .dhead { position:sticky; top:0; z-index:1; padding:12px 0 6px; background:var(--panel); }
+    .detail.wide { --mh:min(62dvh, 720px); --iw:min(var(--w) * 1.5px, var(--mh) * var(--w) / var(--h), 100vw - 58px, 1100px);
+      grid-template-columns:min(max(var(--iw), 680px), 100vw - 58px); gap:4px; }
+    .detail.wide .info { padding:12px; }
+    .detail.wide .about { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:28px; align-items:start; } .detail.wide .status { grid-column:1 / -1; }
+    .detail.wide .about .actions { flex-wrap:nowrap; margin-top:2px; }
+    .detail.wide .more { columns:2; column-gap:28px; margin-top:18px; padding-top:18px; border-top:1px solid var(--line); }  /* trình duyệt tự chia đều nhãn ra hai cột */
+    .detail.wide .more .sec { margin:0; padding-bottom:16px; break-inside:avoid; } .detail.wide .more .actions { column-span:all; margin-top:0; }
   }
   @media (prefers-reduced-motion:reduce) { *, *::before, *::after, ::backdrop { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
 </style>
@@ -279,6 +305,8 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 20h16"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="17.5" cy="5.500" r="2.5"/><circle cx="17.5" cy="18.500" r="2.5"/><path d="m8.300 10.800 7-4M8.300 13.200l7 4"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S4 15.200 4 9.500A4.400 4.400 0 0 1 12 7a4.400 4.400 0 0 1 8 2.500C20 15.200 12 20 12 20z"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="m4 16 5.500-5.500 4 4L20 8M15 8h5v5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
@@ -317,7 +345,7 @@
     </div>
   </main>
 </div>
-<dialog id="dlg"></dialog>
+<dialog id="dlg" tabindex="-1"></dialog>
 <div id="toast" popover="manual" role="status"></div>
 
 <script>
@@ -328,7 +356,7 @@ const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`
 document.addEventListener("error", e => { const i = e.target; if (i.dataset?.full) { const u = i.dataset.full; delete i.dataset.full; i.src = u; } }, true);
 document.addEventListener("load", e => { if (e.target.matches?.(".shot img")) e.target.style.backgroundImage = ""; }, true);
 const SPARK = `<svg class="spark" aria-hidden="true"><use href="#i-spark"/></svg>`;
-let state = { q: "", category: "", review: "", mine: "" }, shown = 0, me = null, loadCtl;
+let state = { q: "", category: "", review: "", mine: "", saved: "" }, shown = 0, me = null, loadCtl;
 const PAGE = 60;
 let deb;
 const isAdmin = () => me?.role === "admin";
@@ -418,7 +446,7 @@ async function loadMe() {
     : `<button class="btn primary" id="loginBtn">Đăng nhập</button>`;
   $("#uploadBtn").style.display = me ? "" : "none";
   if (!isAdmin()) state.review = "";
-  if (!me) state.mine = "";
+  if (!me) state.mine = state.saved = "";
   $("#loginBtn") && ($("#loginBtn").onclick = () => showLogin());
   if (me) {
     const menu = $("#meMenu");
@@ -480,7 +508,7 @@ function showLogin(mode = "login") {
   d.innerHTML = `<form id="authForm" class="pad">
     <button class="btn round corner" type="button" id="close" aria-label="Đóng">${ic("x")}</button>
     <div class="hello"><img src="/logo.svg?v=2" alt="" width="56" height="56"><h2>${reg ? "Tạo tài khoản" : "Đăng nhập"}</h2>
-      <div class="muted">${reg ? "Để góp meme vào kho. Ảnh bạn đăng sẽ hiện công khai sau khi admin duyệt." : "Đăng ảnh và theo dõi ảnh đang chờ duyệt."}</div></div>
+      <div class="muted">${reg ? "Để lưu ảnh yêu thích và góp meme vào kho. Ảnh bạn đăng sẽ hiện công khai sau khi admin duyệt." : "Lưu ảnh yêu thích, đăng ảnh và theo dõi ảnh đang chờ duyệt."}</div></div>
     ${allowRegister ? `<div class="seg"><button type="button" data-mode="login" aria-pressed="${!reg}" class="${reg ? "" : "on"}">Đăng nhập</button>
       <button type="button" data-mode="register" aria-pressed="${reg}" class="${reg ? "on" : ""}">Tạo tài khoản</button></div>` : ""}
     ${nameField(reg)}${passField(reg)}
@@ -663,7 +691,8 @@ function drawReview() {
   if (isAdmin()) tabs = [["", "Tất cả", n.all], ["approval", "Chờ admin duyệt", n.approval], ["done", "Đã phân tích", n.done],
                          ["review", "Chưa phân tích", n.review], ["dupes", "Nghi trùng", n.dupes]];
   else if (me) tabs = [["", "Tất cả", n.all], ["mine", `Ảnh của tôi${n.mine_pending ? ` (${n.mine_pending} chờ)` : ""}`, n.mine]];
-  const cur = state.mine ? "mine" : state.review;
+  if (me) tabs.splice(1, 0, ["saved", "Đã lưu", n.saved]);
+  const cur = state.saved ? "saved" : state.mine ? "mine" : state.review;
   tabs = tabs.filter(([k, , c]) => !k || c || k === cur || k === "dupes");
   // Chỉ còn mỗi "Tất cả" thì ẩn, vì hàng danh mục đã có nút đó
   $("#review").innerHTML = tabs.length < 2 ? "" : tabs.map(([k, label, c]) =>
@@ -673,7 +702,8 @@ $("#review").onclick = e => {
   const c = e.target.closest(".nav"); if (!c) return;
   const k = c.dataset.r;
   if (k === "dupes") { showPairs(); return; }
-  state.mine = k === "mine" ? "1" : ""; state.review = k === "mine" ? "" : k;
+  state.mine = k === "mine" ? "1" : ""; state.saved = k === "saved" ? "1" : "";
+  state.review = state.mine || state.saved ? "" : k;
   drawReview(); load(); toTop();
 };
 
@@ -822,7 +852,7 @@ function showGrid(memes, searching, refined) {
   const enter = $("#grid").childElementCount && !(refined && gridItems.length) && !$("#dlg").open;
   gridItems = [];
   if (memes.length) { buildColumns(); addToGrid(memes); if (enter) enterCards(); }
-  else $("#grid").innerHTML = `<div class="empty">${searching ? `<span class="thinking">${SPARK}AI đang tìm ảnh gần nghĩa…</span>` : `Không có meme nào${state.q ? ` khớp “${esc(state.q)}”` : ""}.`}</div>`;
+  else $("#grid").innerHTML = `<div class="empty">${searching ? `<span class="thinking">${SPARK}AI đang tìm ảnh gần nghĩa…</span>` : state.saved && !state.q && !state.category ? "Bạn chưa lưu ảnh nào. Bấm hình trái tim trên ảnh để lưu." : `Không có meme nào${state.q ? ` khớp “${esc(state.q)}”` : ""}.`}</div>`;
 }
 
 // Câu tìm mới: server đã trả ngay ảnh khớp chữ, giờ chờ thêm ảnh gần nghĩa (phải chạy model).
@@ -892,17 +922,46 @@ function card(m, first) {
   const done = m.status === "done";
   return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : ""}
     <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(m.thumb)}" ${m.duration ? "" : `data-full="${esc(m.url)}"`}${dims} alt=""></button>
-    <div class="meta"><div>${done ? `${m.near?.length ? `<div class="near" title="AI thấy gần nghĩa với câu bạn tìm">${SPARK}${esc(m.near.join(", "))}</div>` : ""}<div class="t">${esc(m.title)}</div><div class="k">${esc(kws)}</div>` : ""}</div>
+    ${saveBtn(m, "savebtn")}
+    <div class="meta"><div>${done ? `${m.hot ? `<div class="near">${ic("trend")}${m.hot === "own" ? "Bạn hay dùng" : "Hay dùng"}</div>` : ""}${m.near?.length ? `<div class="near" title="AI thấy gần nghĩa với câu bạn tìm">${SPARK}${esc(m.near.join(", "))}</div>` : ""}<div class="t">${esc(m.title)}</div><div class="k">${esc(kws)}</div>` : ""}</div>
       <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${fileKind(m.url)?.title ?? "Copy ảnh (dán vào Messenger, Zalo…)"}">${fileKind(m.url)?.label ?? ic("copy") + "Copy"}</button></div></div>`;
 }
 
 $("#grid").onclick = async e => {
   const b = e.target.closest(".copybtn");
-  if (b) { e.stopPropagation(); sendImage(b.dataset.f, b); return; }
+  if (b) { e.stopPropagation(); sendImage(b.dataset.f, b, +b.closest(".card").dataset.id); return; }
+  const s = e.target.closest(".savebtn");
+  if (s) { toggleSave(s); return; }
   const c = e.target.closest(".card"); if (!c || c.classList.contains("opening")) return;
   c.classList.add("opening");
   try { await openDetail(+c.dataset.id); } finally { c.classList.remove("opening"); }
 };
+
+// ---------- Lưu ảnh (yêu thích) ----------
+const saveLabel = on => on ? "Bỏ lưu" : "Lưu ảnh";
+const saveBtn = (m, cls, text = "") => `<button class="${cls}" data-save="${m.id}" aria-pressed="${!!m.saved}" aria-label="${saveLabel(m.saved)}" title="${saveLabel(m.saved)}">${ic("heart")}${text}</button>`;
+function markSaved(id, on) {  // cập nhật cả nút trên lưới lẫn trong hộp thoại
+  document.querySelectorAll(`[data-save="${id}"]`).forEach(b => {
+    b.setAttribute("aria-pressed", on); b.title = saveLabel(on); b.setAttribute("aria-label", saveLabel(on));
+    const t = b.querySelector("span"); if (t) t.textContent = on ? "Đã lưu" : "Lưu";
+  });
+  const m = gridItems.find(m => m.id === id); if (m) m.saved = on;
+}
+const saving = new Set();
+async function toggleSave(btn) {
+  await ready;
+  if (!me) { showLogin(); toast("Đăng nhập để lưu ảnh"); return; }
+  const id = +btn.dataset.save, on = btn.getAttribute("aria-pressed") !== "true";
+  if (saving.has(id)) return;
+  saving.add(id); markSaved(id, on);
+  if (on) play(btn.querySelector(".ic"), [{ transform: "none" }, { transform: "scale(1.4)", offset: .35 }, { transform: "none" }]);
+  try {
+    await api(`/api/memes/${id}/save`, { method: on ? "PUT" : "DELETE" });
+    counts.saved = Math.max(0, (counts.saved || 0) + (on ? 1 : -1)); drawReview();
+    if (state.saved) shown = Math.max(0, shown + (on ? 1 : -1));  // danh sách trên máy chủ vừa dài ra/ngắn đi, trang kế phải lệch theo
+  } catch (err) { markSaved(id, !on); if (err instanceof TypeError) toast("Mất kết nối, thử lại sau"); }
+  finally { saving.delete(id); }
+}
 
 // Vị trí chuột trong thẻ, cho CSS vẽ vệt sáng và độ nghiêng (tối đa 4 độ)
 $("#grid").addEventListener("pointermove", e => {
@@ -925,7 +984,12 @@ const FILE_KINDS = Object.fromEntries([["gif", "GIF", "image/gif"], ["mp4", "vid
     title: share ? `Gửi ${name} qua Messenger, Zalo…` : `Tải ${name} rồi kéo vào khung chat` }];
 }));
 const fileKind = url => FILE_KINDS[/\.(gif|mp4)$/i.exec(url)?.[1].toLowerCase()];  // undefined: ảnh tĩnh
-const sendImage = (url, btn) => { const k = fileKind(url); return !k ? copyImage(url, btn) : k.share ? shareFile(url, btn, k) : downloadFile(url, btn, k); };
+async function sendImage(url, btn, id) {
+  const k = fileKind(url);
+  if (await (!k ? copyImage(url, btn) : k.share ? shareFile(url, btn, k) : downloadFile(url, btn, k))) countUse(id);
+}
+// Đếm lượt dùng để ảnh hay dùng lên đầu trang ở lần tải sau; lỗi thì thôi, không làm phiền người dùng
+const countUse = id => { fetch(`/api/memes/${id}/use`, { method: "POST", keepalive: true }).catch(() => {}); };
 
 function downloadFile(url, btn, kind) {
   flyIcon(btn, 0, 12);
@@ -933,6 +997,7 @@ function downloadFile(url, btn, kind) {
   a.href = downloadUrl(url); a.download = "";
   document.body.append(a); a.click(); a.remove();
   toast(`Đang tải ${kind.name}, tải xong kéo file vào khung chat để gửi`);
+  return true;
 }
 
 let fileReady = null;  // file tải xong gần nhất, để bấm lại là chia sẻ được ngay
@@ -958,6 +1023,7 @@ async function shareFile(url, btn, kind) {
     btn.disabled = false; btn.classList.remove("busy");
     if (sent) flash(btn, true, "Đã chia sẻ"); else btn.innerHTML = kind.label;
   }
+  return sent;
 }
 
 // Copy ảnh vào clipboard dạng PNG (định dạng duy nhất mọi trình duyệt hỗ trợ) để dán thẳng vào chat
@@ -978,21 +1044,25 @@ async function copyImage(url, btn) {
   const done = (msg, ok) => {
     toast(msg);
     flash(btn, ok, ok ? "Đã copy" : "Lỗi");
+    return ok;
   };
   try {
     // Truyền Promise vào ClipboardItem để Safari vẫn coi là thao tác trực tiếp của người dùng
     await navigator.clipboard.write([new ClipboardItem({ "image/png": toPng() })]);
-    done("Đã copy ảnh, dán (Ctrl/Cmd+V) vào chat được rồi", true);
+    return done("Đã copy ảnh, dán (Ctrl/Cmd+V) vào chat được rồi", true);
   } catch (err) {
     try {
       await navigator.clipboard.writeText(new URL(url, location.href).href);
-      done("Trình duyệt không cho copy ảnh, đã copy link ảnh thay thế", true);
-    } catch { done("Không copy được: " + err.message, false); }
+      return done("Trình duyệt không cho copy ảnh, đã copy link ảnh thay thế", true);
+    } catch { return done("Không copy được: " + err.message, false); }
   }
 }
 
 const tagList = (arr, cls = "tag") => `<div class="tags">${arr.map(t => `<button class="${cls}" data-q="${esc(t)}">${esc(t)}</button>`).join("")}</div>`;
 const sec = (label, html) => html ? `<div class="sec"><b>${label}</b>${html}</div>` : "";
+
+// Kiểu bố cục trên PC theo tỉ lệ ảnh; thiếu kích thước thì chia đôi như thường
+const shapeOf = m => !m.width || !m.height ? "" : m.width / m.height < .8 ? "tall" : m.width / m.height < 1.3 ? "square" : "wide";
 
 async function openDetail(id) {
   const res = await fetch(`/api/memes/${id}`);
@@ -1005,24 +1075,28 @@ async function openDetail(id) {
     : !m.verified ? "Nhãn do admin nhập tay"
     : `<span class="ok">Claude đã phân tích${m.verified_at ? ` (${esc(m.verified_at)} UTC)` : ""}</span>`;
   // Giữ đúng chỗ và lót ảnh thu nhỏ (đã có sẵn từ lưới) trong lúc ảnh gốc đang tải
-  const size = m.width && m.height ? ` style="--w:${m.width};--h:${m.height};aspect-ratio:${m.width}/${m.height};background-image:url(${esc(m.thumb)})"` : "";
+  const size = m.width && m.height ? ` style="aspect-ratio:${m.width}/${m.height};background-image:url(${esc(m.thumb)})"` : "";
   const from = !d.open && canMorph() ? gridThumb(id) : null;  // đang mở sẵn (vừa sửa nhãn xong) thì chỉ thay nội dung
   if (!d.open) d.className = from ? "morph" : "";
   d.dataset.id = id;
-  d.innerHTML = `<div class="detail">
+  d.innerHTML = `<div class="detail ${shapeOf(m)}"${size ? ` style="--w:${m.width};--h:${m.height}"` : ""}>
     <div class="shot">${m.duration ? `<video src="${esc(m.url)}" poster="${esc(m.thumb)}"${size} controls autoplay loop playsinline aria-label="${esc(m.title || "Video chưa phân tích")}"></video>`
       : `<img src="${esc(m.url)}"${size} alt="${esc(m.title || "Ảnh chưa phân tích")}">`}</div>
     <div class="info">
       <div class="dhead"><h2>${esc(m.title || "(chưa phân tích)")}</h2>
         <button class="btn round" id="close" aria-label="Đóng">${ic("x")}</button></div>
-      <div class="status">${statusLine}${admin && m.nsfw ? ` · <b class="danger">NSFW</b>` : ""}</div>
+      <div class="about"><div class="status">${statusLine}${admin && m.nsfw ? ` · <b class="danger">NSFW</b>` : ""}</div>
       <div class="desc">${esc(m.description || m.error || "")}</div>
       <div class="actions"><button class="btn primary" id="copyImg">${fileKind(m.url)?.label ?? ic("copy") + "Copy ảnh"}</button>
-        ${fileKind(m.url) && !fileKind(m.url).share ? "" : `<a class="btn" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}</div>
+        ${fileKind(m.url) && !fileKind(m.url).share ? "" : `<a class="btn" id="downImg" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}
+        ${saveBtn(m, "btn", `<span>${m.saved ? "Đã lưu" : "Lưu"}</span>`)}</div></div>
+      <div class="more">
+      ${sec("Type", m.type.length ? tagList(m.type.slice(0, 1)) : "")}
       ${sec("Phân loại", m.category ? tagList([m.category]) : "")}
       ${sec("Template", m.template ? tagList([m.template]) : "")}
       ${sec("Chữ trên ảnh (OCR)", m.ocr_text ? `<div class="ocr">${esc(m.ocr_text)}</div>` : "")}
       ${sec("Nhân vật", m.characters.length ? tagList(m.characters) : "")}
+      ${sec("Ngoại hình", m.appearance.length ? tagList(m.appearance) : "")}
       ${sec("Cảm xúc", m.emotions.length ? tagList(m.emotions) : "")}
       ${sec("Từ khóa (VI)", m.keywords_vi.length ? tagList(m.keywords_vi) : "")}
       ${sec("Từ khóa (EN)", m.keywords_en.length ? tagList(m.keywords_en) : "")}
@@ -1036,12 +1110,15 @@ async function openDetail(id) {
         ${admin ? `<button class="btn" id="saveTags">Lưu tag</button><button class="btn" id="editLabels">Sửa nhãn</button><button class="btn" id="reAn">Yêu cầu phân tích lại</button>` : ""}
         ${admin && m.approved ? `<button class="btn danger" id="del">Xoá</button>` : ""}
         ${ownPending && !admin ? `<button class="btn danger" id="del">Rút lại ảnh</button>` : ""}
-      </div>
+      </div></div>
     </div></div>`;
-  if (from) morph(from, () => d.showModal(), () => d.querySelector(".shot :is(img, video)"), true); else d.showModal();
+  const show = () => { d.showModal(); if (!m.duration) d.focus(); };  // focus vào chính hộp thoại để nút đóng không bị viền sáng khi vừa mở
+  if (from) morph(from, show, () => d.querySelector(".shot :is(img, video)"), true); else show();
   d.querySelectorAll(".tag").forEach(t => t.onclick = () => { d.close(); setQuery(t.dataset.q); });
   $("#close").onclick = closeDialog;
-  $("#copyImg").onclick = e => sendImage(m.url, e.currentTarget);
+  $("#copyImg").onclick = e => sendImage(m.url, e.currentTarget, id);
+  $("#downImg")?.addEventListener("click", () => countUse(id));
+  d.querySelector("[data-save]").onclick = e => toggleSave(e.currentTarget);
   const refresh = () => { load(); loadCats(); };
   if ($("#approve")) $("#approve").onclick = async () => { await api(`/api/memes/${id}/approve`, { method: "POST" }); toast(m.status === "done" ? "Đã duyệt, ảnh đã hiện công khai" : "Đã duyệt, ảnh sẽ hiện công khai sau khi được phân tích"); d.close(); refresh(); };
   if ($("#saveTags")) $("#saveTags").onclick = async () => {
@@ -1074,6 +1151,7 @@ function editLabels(m) {
     ${list("keywords_vi", "Từ khóa tiếng Việt, quan trọng nhất đứng đầu")}
     ${list("keywords_en", "Từ khóa tiếng Anh")}
     ${list("characters", "Nhân vật")}
+    ${list("appearance", "Ngoại hình nổi bật: béo, gầy, cơ bắp… Không có thì để trống")}
     <label class="field">Template<input name="template" class="inp" value="${esc(m.template)}"></label>
     ${area("ocr_text", "Chữ trên ảnh (OCR)", m.ocr_text)}
     ${area("use_cases", "Dùng khi (mỗi dòng một tình huống)", m.use_cases.join("\n"), 3)}
@@ -1088,7 +1166,7 @@ function editLabels(m) {
     const f = new FormData(e.target), btn = e.submitter ?? e.target.querySelector("[type=submit]");
     const body = { nsfw: f.has("nsfw") };
     for (const k of ["title", "description", "category", "template", "ocr_text"]) body[k] = f.get(k);
-    for (const k of ["emotions", "keywords_vi", "keywords_en", "characters"]) body[k] = f.get(k).split(/[,\n]/);
+    for (const k of ["emotions", "keywords_vi", "keywords_en", "characters", "appearance"]) body[k] = f.get(k).split(/[,\n]/);
     body.use_cases = f.get("use_cases").split("\n");
     btn.disabled = true;
     try {

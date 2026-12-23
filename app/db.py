@@ -1,9 +1,11 @@
 import hashlib
 import io
 import json
+import random
 import re
 import sqlite3
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config, storage
@@ -31,7 +33,8 @@ CREATE TABLE IF NOT EXISTS memes (
     approved    INTEGER NOT NULL DEFAULT 1,
     uploaded_by INTEGER,
     blob_url    TEXT,                              -- URL trên Supabase Storage, NULL = ảnh nằm ở data/uploads
-    duration    REAL                               -- số giây của video, NULL = ảnh
+    duration    REAL,                              -- số giây của video, NULL = ảnh
+    appearance  TEXT DEFAULT '[]'                  -- ngoại hình nổi bật của nhân vật (béo, gầy...), thường để trống
 );
 -- Sổ ghi chú các cặp ảnh trùng/nghi trùng, luôn lưu a_id < b_id
 CREATE TABLE IF NOT EXISTS dup_pairs (
@@ -43,6 +46,21 @@ CREATE TABLE IF NOT EXISTS dup_pairs (
     created_at  TEXT DEFAULT (datetime('now')),
     resolved_at TEXT,
     PRIMARY KEY (a_id, b_id)
+);
+-- Ảnh mỗi người đã lưu (yêu thích)
+CREATE TABLE IF NOT EXISTS saves (
+    user_id     INTEGER NOT NULL,
+    meme_id     INTEGER NOT NULL,
+    created_at  TEXT DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, meme_id)
+);
+-- Số lần copy/chia sẻ/tải mỗi ảnh theo ngày, để đưa ảnh hay dùng lên đầu. user_id = 0: gộp chung mọi khách
+CREATE TABLE IF NOT EXISTS meme_uses (
+    meme_id     INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,
+    day         TEXT NOT NULL,
+    n           INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (meme_id, user_id, day)
 );
 """
 
@@ -66,15 +84,15 @@ CREATE TABLE IF NOT EXISTS memes_fts (rowid BIGINT PRIMARY KEY, doc TSVECTOR NOT
 CREATE INDEX IF NOT EXISTS memes_fts_doc ON memes_fts USING gin(doc);
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower ON users(lower(username));
 """ + "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n"
-              for t in ("memes", "memes_fts", "meme_vectors", "query_vectors", "dup_pairs", "users", "sessions", "login_fails"))
+              for t in ("memes", "memes_fts", "meme_vectors", "query_vectors", "dup_pairs", "saves", "meme_uses", "users", "sessions", "login_fails"))
 
-JSON_FIELDS = ("characters", "emotions", "keywords_vi", "keywords_en", "use_cases", "user_tags")
+JSON_FIELDS = ("characters", "appearance", "emotions", "keywords_vi", "keywords_en", "use_cases", "user_tags")
 # Cột thêm dần sau này -> tự bổ sung cho DB cũ
 LATER_COLUMNS = {
     "verified": "INTEGER DEFAULT 0", "verified_at": "TEXT", "phash": "TEXT", "dhash": "TEXT",
     "original_name": "TEXT", "width": "INTEGER", "height": "INTEGER",
     "approved": "INTEGER NOT NULL DEFAULT 1", "uploaded_by": "INTEGER", "blob_url": "TEXT",
-    "duration": "REAL",
+    "duration": "REAL", "appearance": "TEXT DEFAULT '[]'",
 }
 
 
@@ -126,7 +144,7 @@ def connect():
 
 def init(conn) -> None:
     from . import auth
-    if "duration" in conn.columns("memes"):  # cột thêm sau cùng
+    if "appearance" in conn.columns("memes"):  # cột thêm sau cùng, sau mọi bảng trong SCHEMA
         return  # đã là schema mới nhất - khởi động nguội trên Vercel chỉ tốn 1 lượt mạng
     script = SCHEMA + auth.SCHEMA + (FTS_PG if conn.kind == "pg" else FTS_SQLITE)
     # Khoá để hai máy chủ khởi động cùng lúc không tạo bảng chồng nhau
@@ -212,6 +230,8 @@ def delete_meme(conn, meme_id: int) -> bool:
         ("DELETE FROM memes WHERE id=?", (meme_id,)),
         ("DELETE FROM memes_fts WHERE rowid=?", (meme_id,)),
         ("DELETE FROM meme_vectors WHERE meme_id=?", (meme_id,)),
+        ("DELETE FROM saves WHERE meme_id=?", (meme_id,)),
+        ("DELETE FROM meme_uses WHERE meme_id=?", (meme_id,)),
         ("DELETE FROM dup_pairs WHERE status != 'merged' AND (a_id=? OR b_id=?)", (meme_id, meme_id)),
     ])
     storage.delete(row["filename"], row["blob_url"])
@@ -263,12 +283,12 @@ def mark_different(conn, x: int, y: int) -> bool:
     return n > 0
 
 
-TAG_COLUMNS = ("title", "description", "ocr_text", "template", "category", "language", "nsfw", "characters", "emotions",
+TAG_COLUMNS = ("title", "description", "ocr_text", "template", "category", "language", "nsfw", "characters", "appearance", "emotions",
                "keywords_vi", "keywords_en", "use_cases", "verified", "verified_at", "status")
 
 
 def merge_duplicate(conn, keep: int, drop: int) -> bool:
-    """Giữ một ảnh, xoá ảnh kia. Ảnh giữ lại nhận dữ liệu phân tích (nếu nó chưa có) và tag thủ công của ảnh bị xoá."""
+    """Giữ một ảnh, xoá ảnh kia. Ảnh giữ lại nhận dữ liệu phân tích (nếu nó chưa có), tag thủ công, lượt lưu và lượt dùng của ảnh bị xoá."""
     from . import imghash
     k, d = (conn.execute("SELECT * FROM memes WHERE id=?", (i,)).fetchone() for i in (keep, drop))
     if not k or not d or keep == drop:
@@ -283,6 +303,10 @@ def merge_duplicate(conn, keep: int, drop: int) -> bool:
          " ON CONFLICT(a_id, b_id) DO UPDATE SET status='merged', note=excluded.note, resolved_at=excluded.resolved_at",
          (min(keep, drop), max(keep, drop), imghash.distance((k["phash"], k["dhash"]), (d["phash"], d["dhash"])),
           f"giữ #{keep}, xoá #{drop} ({d['original_name'] or d['filename']})")),
+        ("INSERT INTO saves(user_id, meme_id, created_at) SELECT user_id, CAST(? AS INTEGER), created_at FROM saves WHERE meme_id=?"
+         " ON CONFLICT DO NOTHING", (keep, drop)),
+        ("INSERT INTO meme_uses(meme_id, user_id, day, n) SELECT CAST(? AS INTEGER), user_id, day, n FROM meme_uses WHERE meme_id=?"
+         " ON CONFLICT(meme_id, user_id, day) DO UPDATE SET n = meme_uses.n + excluded.n", (keep, drop)),
     ])
     reindex(conn, keep)
     return delete_meme(conn, drop)
@@ -293,14 +317,57 @@ CARD_COLUMNS = ", ".join("m." + c for c in ("id", "filename", "blob_url", "title
                                             "approved", "verified", "width", "height", "duration"))
 # Thêm các cột mà app/ranking.py chấm điểm
 SEARCH_COLUMNS = CARD_COLUMNS + "".join(", m." + c for c in ("description", "ocr_text", "template", "category", "characters",
-                                                             "emotions", "keywords_en", "use_cases"))
+                                                             "appearance", "emotions", "keywords_en", "use_cases"))
 CARD_FIELDS = ("id", "url", "thumb", "title", "user_tags", "status", "approved", "verified", "width", "height", "duration", "near")
 CARD_KEYWORDS = 10
 
 
 def card(m: dict) -> dict:
     """Rút gọn dict từ row_to_dict cho danh sách."""
-    return {k: m[k] for k in CARD_FIELDS if k in m} | {"keywords_vi": m["keywords_vi"][:CARD_KEYWORDS]}
+    marks = {k: m[k] for k in ("saved", "hot") if m.get(k)}  # chỉ gửi khi có
+    return {k: m[k] for k in CARD_FIELDS if k in m} | {"keywords_vi": m["keywords_vi"][:CARD_KEYWORDS]} | marks
+
+
+# ---------- Ảnh đã lưu, ảnh hay dùng ----------
+
+HOT_DAYS = 30   # chỉ tính lượt dùng gần đây, để ảnh hết thời tự tụt xuống
+HOT_MIN = 2     # dùng từ mấy lần mới gọi là "hay dùng"
+HOT_MAX = 12    # số ảnh được đưa lên đầu; phần còn lại vẫn xếp mới nhất trước
+
+
+def _hot_since() -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=HOT_DAYS)).date().isoformat()
+
+
+def saved_sql(user: dict | None) -> str:
+    """Cột saved: người đang xem đã lưu ảnh (bảng m) này chưa."""
+    return f"EXISTS(SELECT 1 FROM saves s WHERE s.meme_id = m.id AND s.user_id = {int(user['id']) if user else 0}) AS saved"
+
+
+def hot_sql(user: dict | None, where: str, params: list) -> tuple[str, list]:
+    """(truy vấn, tham số) chọn ảnh hay dùng trong bộ lọc where: own = số lần chính người xem dùng (0 nếu chưa đủ HOT_MIN),
+    total = lượt dùng của mọi người, mỗi thành viên chỉ tính một lượt mỗi ngày cho mỗi ảnh."""
+    own = f"SUM(CASE WHEN u.user_id = {int(user['id']) if user else -1} THEN u.n ELSE 0 END)"
+    total = "SUM(CASE WHEN u.user_id = 0 THEN u.n ELSE 1 END)"
+    return (f"SELECT u.meme_id, CASE WHEN {own} >= {HOT_MIN} THEN {own} ELSE 0 END AS own, {total} AS total "
+            f"FROM meme_uses u JOIN memes m ON m.id = u.meme_id "
+            f"WHERE {where} AND m.approved = 1 AND m.status = 'done' AND u.day > ? GROUP BY u.meme_id "
+            f"HAVING {own} >= {HOT_MIN} OR {total} >= {HOT_MIN} ORDER BY own DESC, total DESC, u.meme_id DESC LIMIT {HOT_MAX}",
+            [*params, _hot_since()])
+
+
+def add_use(conn, meme_id: int, user_id: int) -> None:
+    """Ghi một lượt dùng. user_id = 0: khách."""
+    stmts = [("INSERT INTO meme_uses(meme_id, user_id, day) VALUES (?,?,?)"
+              " ON CONFLICT(meme_id, user_id, day) DO UPDATE SET n = meme_uses.n + 1",
+              (meme_id, user_id, datetime.now(timezone.utc).date().isoformat()))]
+    if random.random() < 0.02:
+        stmts.append(("DELETE FROM meme_uses WHERE day <= ?", (_hot_since(),)))
+    conn.batch(stmts)
+
+
+# Tag "type" suy ra từ đuôi file nên luôn đúng, không lưu trong DB. Từ đầu là tên hiện trên web, từ sau là cách gọi khác khi tìm
+TYPES = {".gif": ("gif",), ".mp4": ("video", "clip")}
 
 
 def row_to_dict(row) -> dict:
@@ -312,6 +379,7 @@ def row_to_dict(row) -> dict:
     d["approved"] = bool(d.get("approved", 1))
     d["url"] = d.pop("blob_url", None) or f"/uploads/{d['filename']}"
     d["thumb"] = storage.thumb_name(d["url"])
+    d["type"] = list(TYPES.get(Path(d["filename"]).suffix, ()))
     for k in ("phash", "dhash", "sha256"):
         d.pop(k, None)
     return d
@@ -328,7 +396,7 @@ def fts_insert(conn, row) -> tuple[str, list]:
     m = row_to_dict(row)
     title, desc, ocr = ([m[k] or ""] for k in ("title", "description", "ocr_text"))
     template, category = [m["template"] or ""], [m["category"] or ""]
-    keywords = m["keywords_vi"] + m["keywords_en"] + m["user_tags"]
+    keywords = m["keywords_vi"] + m["keywords_en"] + m["user_tags"] + m["appearance"]
     if conn.kind == "pg":
         # Trọng số A > B > C > D hiện không dùng tới, thứ tự do app/ranking.py chấm
         groups = (template + keywords, title + ocr + m["characters"], category + m["emotions"] + m["use_cases"], desc)
@@ -358,11 +426,12 @@ def save_analysis(conn, meme_id: int, r: dict, by_claude: bool = True) -> None:
     verified = ", verified=1, verified_at=datetime('now')" if by_claude else ""
     conn.execute(
         f"""UPDATE memes SET status='done', error=NULL, title=?, description=?, ocr_text=?,
-           template=?, category=?, language=?, nsfw=?, characters=?, emotions=?,
+           template=?, category=?, language=?, nsfw=?, characters=?, appearance=?, emotions=?,
            keywords_vi=?, keywords_en=?, use_cases=?{verified} WHERE id=?""",
         (
             r["title"], r["description"], r["ocr_text"], r["template"], r["category"],
             r["language"], int(r["nsfw"]), json.dumps(r["characters"], ensure_ascii=False),
+            json.dumps(r["appearance"], ensure_ascii=False),
             json.dumps(r["emotions"], ensure_ascii=False), json.dumps(r["keywords_vi"], ensure_ascii=False),
             json.dumps(r["keywords_en"], ensure_ascii=False), json.dumps(r["use_cases"], ensure_ascii=False),
             meme_id,
@@ -394,4 +463,7 @@ def search_sql(conn, q: str) -> tuple[str, list] | None:
         match, query = "doc @@ to_tsquery('simple', ?)", " | ".join(f"{w}:*" if len(w) >= 3 else w for w in terms)
     else:
         match, query = "memes_fts MATCH ?", " OR ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in terms)
-    return f"m.id IN (SELECT rowid FROM memes_fts WHERE {match})", [query]
+    exts = [f"%{ext}" for ext, names in TYPES.items()
+            if any(n == t or len(t) >= 3 and n.startswith(t) for n in names for t in terms)]
+    where = f"m.id IN (SELECT rowid FROM memes_fts WHERE {match})" + " OR m.filename LIKE ?" * len(exts)
+    return f"({where})", [query, *exts]

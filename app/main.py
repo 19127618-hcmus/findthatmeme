@@ -105,11 +105,12 @@ def visible_sql(user: dict | None) -> tuple[str, list]:
 def load_meme(meme_id: int, user: dict | None) -> dict:
     clause, params = visible_sql(user)
     with lock:
-        row = conn.execute(f"SELECT m.*, u.username AS uploader FROM memes m LEFT JOIN users u ON u.id = m.uploaded_by "
+        row = conn.execute(f"SELECT m.*, u.username AS uploader, {db.saved_sql(user)} FROM memes m LEFT JOIN users u ON u.id = m.uploaded_by "
                            f"WHERE m.id = ? AND {clause}", [meme_id] + params).fetchone()
     if not row:
         raise HTTPException(404, "Không tìm thấy meme")
     m = db.row_to_dict(row)
+    m["saved"] = bool(m["saved"])
     if not (user and (user["role"] == "admin" or m["uploaded_by"] == user["id"])):  # ai đăng, tên file gốc là chuyện riêng
         for k in ("uploaded_by", "uploader", "original_name", "error"):
             m.pop(k, None)
@@ -356,47 +357,71 @@ ADMIN_FILTERS = {
 
 
 FIRST_PAGE = 60  # bằng PAGE trong static/index.html
+# Bộ lọc theo loại file, nằm chung hàng với danh mục (tên không được trùng tagger.CATEGORIES).
+# Mẫu LIKE phải đi qua tham số: ký tự % viết thẳng trong SQL sẽ hỏng trên Postgres
+KINDS = {"GIF": "%.gif", "Video": "%.mp4"}
 MAX_QUERY = 200  # ký tự; câu dài hơn chỉ tốn CPU, model cũng chỉ đọc 64 token
 
 
 @app.get("/api/memes")
-def search(request: Request, response: Response, q: str = "", category: str = "", review: str = "", mine: str = "", full: str = "",
+def search(request: Request, response: Response, q: str = "", category: str = "", review: str = "", mine: str = "", saved: str = "", full: str = "",
            limit: int = 60, offset: int = 0, user=Depends(current_user)):
     """Trả về danh sách rút gọn (db.card). Có q: tìm hybrid, lấy ảnh khớp chữ lẫn ảnh gần nghĩa
     (app/vectors.py) rồi xếp theo điểm chung của app/ranking.py; ảnh gần nghĩa kèm "near" = các tag gần nghĩa.
     Câu tìm chưa có vector: trả ngay kết quả khớp chữ kèm header X-Partial, web gọi lại với full=1 để chạy model."""
     limit, offset = max(1, min(limit, 200)), max(0, min(offset, 100_000))
     q = q[:MAX_QUERY]
-    if category and category not in tagger.CATEGORIES:
+    if category and category not in tagger.CATEGORIES and category not in KINDS:
         return []
     clause, params = visible_sql(user)
     where = [clause]
     if category:
-        where.append("m.category = ?")
-        params.append(category)
+        where.append("m.filename LIKE ?" if category in KINDS else "m.category = ?")
+        params.append(KINDS.get(category, category))
     if review in ADMIN_FILTERS and user and user["role"] == "admin":
         where.append(ADMIN_FILTERS[review])
     if mine in ("1", "true") and user:
         where.append("m.uploaded_by = ?")
         params.append(user["id"])
+    only_saved = saved in ("1", "true")
+    if only_saved:
+        if not user:
+            return []
+        where.append("m.id IN (SELECT meme_id FROM saves WHERE user_id = ?)")
+        params.append(user["id"])
     found = db.search_sql(conn, q)
     if found:
         with lock:
-            rows, partial = vectors.candidates(conn, db.SEARCH_COLUMNS, " AND ".join(where), params, *found, q,
+            rows, partial = vectors.candidates(conn, f"{db.SEARCH_COLUMNS}, {db.saved_sql(user)}", " AND ".join(where), params, *found, q,
                                                lambda: full == "1" and auth.allow(conn, "model", client_ip(request)))
         if partial and full != "1":
             response.headers["X-Partial"] = "1"
         ranked = ranking.search(q, [db.row_to_dict(r) for r in rows])
         return [db.card(m) for m in ranked[offset:offset + limit]]
-    # Không có câu tìm: ảnh đã có tag lên trước, ảnh chưa có tag xuống cuối; trong mỗi nhóm mới nhất trước
-    return latest(" AND ".join(where), params, limit, offset)
+    if only_saved:
+        return saved_memes(" AND ".join(where), params, limit, offset, user)
+    # Tab duyệt ảnh và "Ảnh của tôi" giữ nguyên mới nhất trước
+    return latest(" AND ".join(where), params, limit, offset, user, hot=not review and not mine)
 
 
-def latest(where: str, params: list, limit: int, offset: int = 0) -> list[dict]:
+def latest(where: str, params: list, limit: int, offset: int = 0, user: dict | None = None, hot: bool = True) -> list[dict]:
+    """Không có câu tìm: ảnh người xem hay dùng, rồi ảnh mọi người hay dùng (db.hot_sql), rồi mới nhất trước; ảnh chưa có tag xuống cuối."""
+    hot_query, hot_params = db.hot_sql(user, where if hot else "1=0", params if hot else [])
     with lock:
-        rows = conn.execute(f"SELECT {db.CARD_COLUMNS} FROM memes m WHERE {where} "
-                            "ORDER BY (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
-    return [db.card(db.row_to_dict(r)) for r in rows]
+        rows = conn.execute(f"SELECT {db.CARD_COLUMNS}, {db.saved_sql(user)}, h.own, h.total FROM memes m "
+                            f"LEFT JOIN ({hot_query}) h ON h.meme_id = m.id WHERE {where} "
+                            "ORDER BY COALESCE(h.own, 0) DESC, COALESCE(h.total, 0) DESC, (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?",
+                            [*hot_params, *params, limit, offset]).fetchall()
+    return [db.card(db.row_to_dict(r) | {"hot": "own" if r["own"] else "all" if r["total"] else None}) for r in rows]
+
+
+def saved_memes(where: str, params: list, limit: int, offset: int, user: dict) -> list[dict]:
+    """Ảnh người này đã lưu, lưu sau đứng trước."""
+    with lock:
+        rows = conn.execute(f"SELECT {db.CARD_COLUMNS}, 1 AS saved FROM memes m JOIN saves s ON s.meme_id = m.id AND s.user_id = ? "
+                            f"WHERE {where} ORDER BY s.created_at DESC, m.id DESC LIMIT ? OFFSET ?",
+                            [user["id"], *params, limit, offset]).fetchall()
+    return [db.card(db.row_to_dict(r) | {"saved": True}) for r in rows]
 
 
 @app.get("/first.json", include_in_schema=False)
@@ -418,6 +443,8 @@ def review_counts(user=Depends(current_user)):
         if user:  # visible_sql đã gồm mọi ảnh của chính user
             counts |= {"mine": f"m.uploaded_by = {int(user['id'])}",
                        "mine_pending": f"m.uploaded_by = {int(user['id'])} AND m.approved = 0"}
+    if user:
+        counts["saved"] = f"m.id IN (SELECT meme_id FROM saves WHERE user_id = {int(user['id'])})"
     cols = [f"COUNT(CASE WHEN {w} THEN 1 END) AS \"{k}\"" for k, w in counts.items()]
     if user and user["role"] == "admin":
         cols.append("(SELECT COUNT(*) FROM dup_pairs WHERE status='open') AS dupes")
@@ -430,13 +457,44 @@ def get_meme(meme_id: UrlId, user=Depends(current_user)):
     return load_meme(meme_id, user)
 
 
+@app.put("/api/memes/{meme_id}/save")
+def save_meme(meme_id: UrlId, user=Depends(require_user)):
+    load_meme(meme_id, user)  # 404 nếu người này không được xem ảnh
+    with lock:
+        conn.execute("INSERT INTO saves(user_id, meme_id) VALUES (?,?) ON CONFLICT DO NOTHING", (user["id"], meme_id))
+        conn.commit()
+    return {"saved": True}
+
+
+@app.delete("/api/memes/{meme_id}/save")
+def unsave_meme(meme_id: UrlId, user=Depends(require_user)):
+    with lock:
+        conn.execute("DELETE FROM saves WHERE user_id=? AND meme_id=?", (user["id"], meme_id))
+        conn.commit()
+    return {"saved": False}
+
+
+@app.post("/api/memes/{meme_id}/use")
+def use_meme(meme_id: UrlId, request: Request, user=Depends(current_user)):
+    """Web gọi sau khi copy, chia sẻ hoặc tải ảnh. Khách chỉ được cộng vào số đếm chung, không lưu ai đã dùng."""
+    load_meme(meme_id, user)
+    with lock:
+        if user or auth.allow(conn, "use", f"{client_ip(request)}:{meme_id}"):
+            db.add_use(conn, meme_id, user["id"] if user else 0)
+    return {"ok": True}
+
+
 @app.get("/api/categories")
 def categories(user=Depends(current_user)):
     clause, params = visible_sql(user)
     with lock:
-        rows = conn.execute(f"SELECT category, COUNT(*) n FROM memes m WHERE category IS NOT NULL AND {clause} "
-                            "GROUP BY category ORDER BY n DESC", params).fetchall()
-    return [{"name": r["category"], "count": r["n"]} for r in rows]
+        rows = conn.execute("SELECT category, COUNT(*) n, COUNT(CASE WHEN m.filename LIKE ? THEN 1 END) gif, "
+                            f"COUNT(CASE WHEN m.filename LIKE ? THEN 1 END) video FROM memes m WHERE {clause} "
+                            "GROUP BY category ORDER BY n DESC", [KINDS["GIF"], KINDS["Video"], *params]).fetchall()
+    # GIF và Video đứng đầu; đếm cả ảnh chưa có danh mục vì bấm vào vẫn thấy chúng
+    kinds = [("GIF", sum(r["gif"] for r in rows)), ("Video", sum(r["video"] for r in rows))]
+    cats = [(r["category"], r["n"]) for r in rows if r["category"]]
+    return [{"name": name, "count": n} for name, n in kinds + cats if n]
 
 
 # ---------- Quản trị ----------
@@ -463,6 +521,7 @@ class LabelsIn(BaseModel):
     template: str
     category: str
     characters: list[str]
+    appearance: list[str] | None = None  # trang web bản cũ không gửi: giữ nguyên
     emotions: list[str]
     keywords_vi: list[str]
     keywords_en: list[str]
@@ -477,9 +536,11 @@ def set_labels(meme_id: UrlId, body: LabelsIn, user=Depends(require_admin)):
         raise HTTPException(400, "Danh mục không hợp lệ")
     labels = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump().items()}
     with lock:
-        row = conn.execute("SELECT language FROM memes WHERE id=?", (meme_id,)).fetchone()
+        row = conn.execute("SELECT language, appearance FROM memes WHERE id=?", (meme_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Không tìm thấy meme")
+        if body.appearance is None:
+            labels["appearance"] = json.loads(row["appearance"] or "[]")
         labels = tagger.normalize(labels | {"language": row["language"]})
         if not labels["title"] or not labels["keywords_vi"]:
             raise HTTPException(400, "Cần có tiêu đề và ít nhất một từ khóa tiếng Việt")

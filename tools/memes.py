@@ -224,7 +224,7 @@ def cmd_vectors(*flags):
     have = {r["hash"] for r in conn.execute("SELECT hash FROM query_vectors")}
     memes = [db.row_to_dict(r) for r in conn.execute("SELECT * FROM memes WHERE status = 'done'").fetchall()]
     texts = {vectors._normal(t) for m in memes for t in
-             [*m["keywords_vi"], *m["emotions"], *m["user_tags"], *m["characters"], *m["use_cases"], m["template"] or "", m["category"] or ""]}
+             [*m["keywords_vi"], *m["emotions"], *m["user_tags"], *m["characters"], *m["appearance"], *m["type"], *m["use_cases"], m["template"] or "", m["category"] or ""]}
     texts |= {" ".join(term) for term, groups in semantic.table().terms.items() if groups}
     texts = sorted(t for t in texts if len(t) >= 2 and vectors._key(t) not in have)
     with ThreadPoolExecutor(4) as pool:

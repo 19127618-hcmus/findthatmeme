@@ -1,7 +1,7 @@
 """Tài khoản người dùng + phiên đăng nhập (cookie). Vai trò: admin | user.
 
 - Khách (chưa đăng nhập): xem, tìm kiếm, copy ảnh.
-- user: + đăng ảnh (ảnh chờ admin duyệt mới hiện công khai), xoá ảnh chờ duyệt của chính mình.
+- user: + lưu ảnh, đăng ảnh (ảnh chờ admin duyệt mới hiện công khai), xoá ảnh chờ duyệt của chính mình.
 - admin: + duyệt/từ chối, sửa tag, yêu cầu gắn tag lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào,
   tạo/xoá tài khoản thành viên và đặt lại mật khẩu cho họ. Admin chỉ tạo được từ terminal (tools/users.py).
 """
@@ -98,6 +98,8 @@ def delete_user(conn, user_id: int) -> bool:
     """Xoá tài khoản và đăng xuất ngay. Ảnh người đó đã đăng vẫn ở lại kho, chỉ không còn tên người đăng."""
     return conn.batch([("UPDATE memes SET uploaded_by=NULL WHERE uploaded_by=?", (user_id,)),
                        ("DELETE FROM sessions WHERE user_id=?", (user_id,)),
+                       ("DELETE FROM saves WHERE user_id=?", (user_id,)),
+                       ("DELETE FROM meme_uses WHERE user_id=?", (user_id,)),
                        ("DELETE FROM users WHERE id=?", (user_id,))])[-1].rowcount > 0
 
 
@@ -145,6 +147,7 @@ LIMITS = {
     "register-try": (30, HOUR),     # mỗi IP, tính cả lần lỗi: chống dò xem tên nào đã có
     "register": (5, HOUR),          # mỗi IP, tài khoản tạo thành công
     "upload": (60, HOUR),           # ảnh mỗi thành viên
+    "use": (1, HOUR),               # mỗi IP + ảnh, lượt dùng của khách: chống một người bấm nhiều để đẩy ảnh lên đầu
     "model": (120, 900),            # mỗi IP, câu tìm mới phải chạy model
 }
 MAX_PENDING = 100                   # ảnh chờ duyệt của mỗi thành viên

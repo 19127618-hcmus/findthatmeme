@@ -16,14 +16,14 @@ def normalize(result: dict) -> dict:
     cat = str(result.get("category") or "").lower().strip()
     out["category"] = cat if cat in CATEGORIES else "khác"
     out["nsfw"] = bool(result.get("nsfw"))
-    for key in ("keywords_vi", "keywords_en", "emotions", "characters", "use_cases"):
+    for key in ("keywords_vi", "keywords_en", "emotions", "characters", "appearance", "use_cases"):
         items = result.get(key) or []
         if isinstance(items, str):
             items = items.split(",")
         seen, lst = set(), []
         for kw in items:
             k = str(kw).strip()
-            if key.startswith("keywords") or key == "emotions":
+            if key.startswith("keywords") or key in ("emotions", "appearance"):
                 k = k.lower()
             if k and k.lower() not in seen:
                 seen.add(k.lower())

@@ -220,6 +220,10 @@ mưa ngập: mưa, ngập lụt, ngập, ngập nước, hà nội ngập, lội
 âm nhạc: hát, ca hát, nhảy, nhảy múa, múa, hát karaoke, karaoke, rapper, bắn rap, ban nhạc, bìa album, đánh đàn, đánh piano, rap diss, boogie woogie, music, dance
 trưởng thành ~ mệt mỏi: người lớn, người trưởng thành, đàn ông trưởng thành, trải đời, đời chìm nổi, cuộc đời, từng trải, adulting
 già: bà già, ông già, bà già gân, bà cụ non, lớn tuổi, già rồi, old
+gầy: gầy gò, gầy nhom, gầy guộc, gầy trơ xương, ốm nhom, ốm nhách, da bọc xương, skinny
+cơ bắp ~ tập thể dục: vạm vỡ, lực lưỡng, cuồn cuộn, sáu múi, 6 múi, đô con, to con, muscular
+hói: hói đầu, đầu hói, trọc, đầu trọc, trọc lóc, trọc đầu, bald
+lùn: lùn tịt, nấm lùn, thấp bé, chân ngắn
 trẻ con: em bé, trẻ em, con nít, bé gái, trẻ con đòi quà, trẻ trâu, baby, nhóc
 mèo: con mèo, mèo con, mèo cam, mèo đen, mèo trắng, mèo mặt người, cat, hoàng thượng, sen, boss mèo
 chó: con chó, cún, cún con, corgi, shiba, doge, cheems, chihuahua, chó ta, chó vàng, chó đen, chó corgi, chó shiba, gâu gâu, sủa, dog

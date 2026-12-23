@@ -60,7 +60,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 | Vai trò | Quyền |
 |---|---|
 | Khách | xem, tìm kiếm, copy/tải ảnh **đã duyệt** |
-| user | + đăng ảnh (`approved=0`, chờ admin duyệt), xem & rút lại ảnh chờ duyệt của mình |
+| user | + lưu ảnh yêu thích, đăng ảnh (`approved=0`, chờ admin duyệt), xem & rút lại ảnh chờ duyệt của mình |
 | admin | + duyệt/từ chối, sửa tay mọi nhãn (nút "Sửa nhãn") và tag thủ công, yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; quản lý người dùng; ảnh admin đăng không cần duyệt |
 
 - Ảnh user đăng: admin duyệt trên web → Claude phân tích ở lần chạy local sau → ảnh hiện công khai.
@@ -114,6 +114,14 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   Điểm thấp: chỉ nhắc trong mô tả/`use_cases`, hoặc nằm trong từ ghép khác nghĩa ("buồn" trong "buồn ngủ", theo `meanings.py`).
 - Vì vậy khi gắn tag, thứ tự `keywords_vi` và từ trong `title`, `emotions` quyết định ảnh đứng ở đâu.
 
+## Ảnh đã lưu và ảnh hay dùng
+- Lưu (nút tim, tab "Đã lưu"): bảng `saves`, chỉ người đăng nhập. `PUT`/`DELETE /api/memes/{id}/save`.
+- Mỗi lần copy, chia sẻ, tải **thành công**, web gọi `POST /api/memes/{id}/use`; đếm theo ngày trong `meme_uses`. Khách gộp chung `user_id = 0`
+  (không lưu ai dùng ảnh nào ở đó), mỗi IP chỉ tính một lượt mỗi giờ cho mỗi ảnh.
+- Trang chủ và danh mục khi không gõ câu tìm: tối đa `HOT_MAX` ảnh hay dùng trong `HOT_DAYS` ngày lên đầu (ảnh chính mình hay dùng trước, rồi của mọi người),
+  sau đó mới nhất trước (`db.hot_sql`). Kết quả tìm kiếm, tab duyệt và "Ảnh của tôi" không bị ảnh hưởng.
+- Gộp ảnh trùng thì lượt lưu, lượt dùng chuyển sang ảnh giữ lại; xoá ảnh hay tài khoản thì xoá theo.
+
 ## Tìm kiếm hybrid (`/api/memes?q=`)
 - Mọi câu tìm đều chấm bằng ba nguồn rồi cộng thành một điểm (`ranking.search`): khớp chữ, bảng nghĩa `app/meanings.py` (hiểu tiếng lóng),
   và vector (gte-multilingual-base int8, đã cắt từ vựng; hiểu câu dài và từ không có trong bảng). Không có nút hay chế độ riêng.
@@ -140,6 +148,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   "template": "tên mẫu meme nếu chắc chắn, không thì \"\"",
   "category": "một giá trị trong CATEGORIES của app/tagger.py",
   "characters": ["Tom", "Tom and Jerry"],
+  "appearance": ["béo", "mập ú"],
   "emotions": ["gian xảo", "đắc ý"],
   "keywords_vi": ["15-25 từ khóa"],
   "keywords_en": ["10-15 từ khóa"],
@@ -172,12 +181,18 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
   → cụm từ chính trong chữ trên ảnh → nhân vật/template → tình huống đời thường (deadline, sếp, crush…).
 - Viết thường, đúng chính tả có dấu, 1-4 từ mỗi từ khóa; tối đa 3 từ khóa chứa tên nhân vật;
   không dùng từ vô nghĩa như "meme", "hình ảnh", "reaction image".
+- `appearance` (ngoại hình): chỉ điền khi dáng người/con vật nổi bật tới mức là điểm gây cười hoặc người ta sẽ tìm theo nó
+  (béo, gầy, cơ bắp, hói, lùn, cao kều, bụng bự, mặt to…), 1-3 từ kèm từ đồng nghĩa hay gõ. **Không có gì nổi bật thì để `[]`**;
+  không ghi màu lông, quần áo, giới tính.
+- Type (`gif`, `video`) tự suy ra từ đuôi file (`TYPES`, `app/db.py`), không lưu trong DB và **không cần ghi vào từ khóa**.
 - Meme có nhiều cách hiểu phổ biến → đưa từ khóa cho cả các cách hiểu đó.
 
 ## Ghi chú
 - Tiết kiệm RAM và khởi động nguội: numpy, Pillow, `imghash`, httpx chỉ import bên trong hàm cần tới, không để ở đầu `main.py`/`db.py`/`storage.py`.
 - `GET /api/memes` chỉ trả các trường của thẻ ảnh (`db.card`); web cần thêm trường nào trên lưới thì thêm vào `CARD_COLUMNS` và `CARD_FIELDS`.
   Thêm trường chấm điểm vào `ranking.WEIGHTS` thì phải có trong `SEARCH_COLUMNS`. Dữ liệu đầy đủ lấy ở `/api/memes/{id}`.
+- Xem chi tiết trên PC (từ 701px) có ba bố cục theo tỉ lệ ảnh (`shapeOf` trong `static/index.html`): `tall` (< 0,8) và `square` (< 1,3) đặt ảnh bên trái,
+  thông tin cuộn riêng bên phải; `wide` đặt ảnh trên, dưới là mô tả cạnh các nút rồi nhãn chia đều hai cột. Mobile dùng chung một cột.
 - Trang chủ và logo được CDN của Vercel giữ sẵn, tự làm mới khi deploy. Không đặt cache kiểu đó cho `/api/*` (kết quả tuỳ người xem).
 - Mở trang: web hiện tạm `/first.json` (trang đầu công khai, CDN giữ sẵn) vì máy chủ Vercel ngủ dậy mất tới 5 giây, rồi `/api/memes` trả về thì khớp lại lưới.
   `/first.json` không được đọc cookie hay chứa gì ngoài ảnh công khai. Lúc mở trang chỉ tải `FIRST` ảnh đầu, ảnh khác giữ chỗ và tải sau (`release` trong `static/index.html`).

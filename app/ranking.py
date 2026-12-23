@@ -22,7 +22,7 @@ from functools import lru_cache
 from . import semantic  # chỉ dùng bảng nghĩa, không nạp model
 from .db import fold, words
 
-WEIGHTS = {"user_tags": 1.05, "emotions": 1.0, "title": 1.0, "keywords_vi": 0.95, "ocr_text": 0.9, "template": 0.9,
+WEIGHTS = {"user_tags": 1.05, "type": 1.0, "appearance": 1.0, "emotions": 1.0, "title": 1.0, "keywords_vi": 0.95, "ocr_text": 0.9, "template": 0.9,
            "characters": 0.85, "keywords_en": 0.8, "category": 0.5, "use_cases": 0.4, "description": 0.35}
 TEXTS = {"title", "ocr_text", "use_cases", "description"}  # câu văn; các trường còn lại là tag ngắn
 LAST_KEYWORD = 0.8      # từ khóa cuối danh sách còn chừng này so với từ khóa đầu
@@ -175,13 +175,18 @@ def search(q: str, memes: list[dict]) -> list[dict]:
             total = max(total + (MEANING_BOOST if total else 0) * min(mixed), _average(query, mixed))
         elif not total and _worth(query, mixed):
             total = MISSING * _average(query, mixed)
-        total = max(total, loose if exact < FEW else 0.0)
+        weak = exact < FEW and loose > total  # chỉ khớp lỏng
+        if weak:
+            total = loose
         cos = m.get("cos") or 0.0
         close = min(max((cos - COS_LOW) / (COS_HIGH - COS_LOW), 0.0), 1.0)
-        if total:
+        near_only = VECTOR_ONLY * close if cos >= MIN_COS else 0.0
+        if not total:
+            total = near_only
+        else:
             total += VECTOR_BOOST * close
-        elif cos >= MIN_COS:
-            total = VECTOR_ONLY * close
+            if weak:  # khớp lỏng ("to" với "tỏ") không được làm ảnh vốn gần nghĩa bị tụt điểm
+                total = max(total, near_only)
         if total:
             out.append((total, m, {} if strict else near))
     out.sort(key=lambda x: (-x[0], -x[1]["id"]))
