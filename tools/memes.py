@@ -11,7 +11,7 @@ Làm việc trên kho cloud nếu .env có SUPABASE_DB_URL, không thì trên da
     .venv/bin/python -m tools.memes different <id> <id>         # đã xem: không trùng, đừng báo lại
     .venv/bin/python -m tools.memes merge <id giữ> <id xoá>     # trùng thật: giữ 1, XOÁ HẲN ảnh kia
     .venv/bin/python -m tools.memes thumbs           # tạo ảnh thu nhỏ WebP cho ảnh còn thiếu
-    .venv/bin/python -m tools.memes vectors [--all]  # tính vector tìm kiếm cho ảnh còn thiếu (--all: tính lại cả kho)
+    .venv/bin/python -m tools.memes vectors [--all]  # tính vector cho ảnh còn thiếu và cho mọi tag, để tìm tag khỏi chờ model (--all: tính lại hết)
     .venv/bin/python -m tools.memes approvals | approve <id..> | reject <id..>
 """
 
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from app import config, db, imghash, storage, tagger, vectors
+from app import config, db, imghash, semantic, storage, tagger, vectors
 
 INBOX = config.ROOT / "inbox"
 PREVIEWS = config.DATA_DIR / "previews"
@@ -180,6 +180,21 @@ def cmd_vectors(*flags):
     for i in range(0, len(done), 50):
         conn.batch([stmt for job in done[i:i + 50] for stmt in job])
     print(f"Đã tính vector cho {len(done)}/{len(rows)} ảnh")
+
+    if "--all" in flags:
+        conn.execute("DELETE FROM query_vectors")
+        conn.commit()
+    have = {r["hash"] for r in conn.execute("SELECT hash FROM query_vectors")}
+    memes = [db.row_to_dict(r) for r in conn.execute("SELECT * FROM memes WHERE status = 'done'").fetchall()]
+    texts = {vectors._normal(t) for m in memes for t in
+             [*m["keywords_vi"], *m["emotions"], *m["user_tags"], *m["characters"], *m["use_cases"], m["template"] or "", m["category"] or ""]}
+    texts |= {" ".join(term) for term, groups in semantic.table().terms.items() if groups}
+    texts = sorted(t for t in texts if len(t) >= 2 and vectors._key(t) not in have)
+    with ThreadPoolExecutor(4) as pool:
+        pairs = [(t, v) for t, v in zip(texts, pool.map(vectors.query, texts)) if v]
+    for i in range(0, len(pairs), 200):
+        conn.batch([vectors.remember_sql(conn, pairs[i:i + 200])])
+    print(f"Đã lưu sẵn vector cho {len(pairs)} câu tìm")
 
 
 def cmd_different(a, b):

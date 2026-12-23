@@ -53,17 +53,19 @@ CREATE VIRTUAL TABLE IF NOT EXISTS memes_fts USING fts5(
     tokenize = "unicode61 remove_diacritics 2"
 );
 CREATE TABLE IF NOT EXISTS meme_vectors (meme_id INTEGER PRIMARY KEY, vec TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS query_vectors (hash TEXT PRIMARY KEY, vec TEXT NOT NULL, created_at TEXT DEFAULT (datetime('now')));
 """
 # Postgres: chữ được bỏ dấu sẵn trong Python (fold). Bật RLS không kèm policy để API công khai của Supabase
 # không đọc được bảng nào; app kết nối bằng chủ sở hữu bảng nên không bị ảnh hưởng.
 FTS_PG = """
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;
 CREATE TABLE IF NOT EXISTS meme_vectors (meme_id BIGINT PRIMARY KEY, vec extensions.vector(768) NOT NULL);
+CREATE TABLE IF NOT EXISTS query_vectors (hash TEXT PRIMARY KEY, vec extensions.vector(768) NOT NULL, created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS memes_fts (rowid BIGINT PRIMARY KEY, doc TSVECTOR NOT NULL);
 CREATE INDEX IF NOT EXISTS memes_fts_doc ON memes_fts USING gin(doc);
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower ON users(lower(username));
 """ + "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n"
-              for t in ("memes", "memes_fts", "meme_vectors", "dup_pairs", "users", "sessions", "login_fails"))
+              for t in ("memes", "memes_fts", "meme_vectors", "query_vectors", "dup_pairs", "users", "sessions", "login_fails"))
 
 JSON_FIELDS = ("characters", "emotions", "keywords_vi", "keywords_en", "use_cases", "user_tags")
 # Cột thêm dần sau này -> tự bổ sung cho DB cũ
@@ -122,7 +124,7 @@ def connect():
 
 def init(conn) -> None:
     from . import auth
-    if conn.columns("meme_vectors"):  # bảng thêm sau cùng
+    if conn.columns("query_vectors"):  # bảng thêm sau cùng
         return  # đã là schema mới nhất - khởi động nguội trên Vercel chỉ tốn 1 lượt mạng
     script = SCHEMA + auth.SCHEMA + (FTS_PG if conn.kind == "pg" else FTS_SQLITE)
     # Khoá để hai máy chủ khởi động cùng lúc không tạo bảng chồng nhau

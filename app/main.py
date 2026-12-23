@@ -207,10 +207,11 @@ ADMIN_FILTERS = {
 
 
 @app.get("/api/memes")
-def search(q: str = "", category: str = "", review: str = "", mine: str = "",
+def search(response: Response, q: str = "", category: str = "", review: str = "", mine: str = "", full: str = "",
            limit: int = 60, offset: int = 0, user=Depends(current_user)):
     """Trả về danh sách rút gọn (db.card). Có q: tìm hybrid, lấy ảnh khớp chữ lẫn ảnh gần nghĩa
-    (app/vectors.py) rồi xếp theo điểm chung của app/ranking.py; ảnh gần nghĩa kèm "near" = các tag gần nghĩa."""
+    (app/vectors.py) rồi xếp theo điểm chung của app/ranking.py; ảnh gần nghĩa kèm "near" = các tag gần nghĩa.
+    Câu tìm chưa có vector: trả ngay kết quả khớp chữ kèm header X-Partial, web gọi lại với full=1 để chạy model."""
     limit, offset = max(1, min(limit, 200)), max(0, offset)
     clause, params = visible_sql(user)
     where = [clause]
@@ -225,7 +226,9 @@ def search(q: str = "", category: str = "", review: str = "", mine: str = "",
     found = db.search_sql(conn, q)
     if found:
         with lock:
-            rows = vectors.candidates(conn, db.SEARCH_COLUMNS, " AND ".join(where), params, *found, q)
+            rows, partial = vectors.candidates(conn, db.SEARCH_COLUMNS, " AND ".join(where), params, *found, q, full == "1")
+        if partial:
+            response.headers["X-Partial"] = "1"
         ranked = ranking.search(q, [db.row_to_dict(r) for r in rows])
         return [db.card(m) for m in ranked[offset:offset + limit]]
     # Không có câu tìm: ảnh đã có tag lên trước, ảnh chưa có tag xuống cuối; trong mỗi nhóm mới nhất trước

@@ -90,6 +90,9 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   và vector (gte-multilingual-base int8, đã cắt từ vựng; hiểu câu dài và từ không có trong bảng). Không có nút hay chế độ riêng.
 - Vector ảnh nằm ở bảng `meme_vectors` (pgvector trên Supabase, chữ JSON ở SQLite), tự tính lại trong `db.reindex` khi `save`, sửa nhãn, sửa tag.
   Thiếu hay lỗi thì ảnh vẫn tìm được bằng chữ; bù bằng `.venv/bin/python -m tools.memes vectors`.
+- Chạy model trên Vercel chậm, nên vector câu tìm được lưu ở `query_vectors` (khoá là mã băm, không lưu nguyên văn). Câu chưa có vector thì API trả ngay
+  ảnh khớp chữ kèm header `X-Partial`, web gọi lại với `full=1` để chạy model rồi sắp lại lưới.
+  `tools.memes vectors` tính sẵn cho mọi tag, tình huống trong kho và từ trong bảng nghĩa: chạy sau mỗi đợt phân tích ảnh mới.
 - Đổi model, `vectors.parts` thì chạy `tools.build_semantic --center` rồi `tools.memes vectors --all`, không thì vector cũ và mới không so được với nhau.
 - Model lỗi thì tìm bằng chữ và bảng nghĩa. Bảng nghĩa không lưu gì trong DB nên sửa bảng là có hiệu lực ngay.
 - Sau khi phân tích ảnh mới: `.venv/bin/python -m tools.build_semantic --missing` liệt kê cảm xúc/tag thủ công chưa có trong bảng;

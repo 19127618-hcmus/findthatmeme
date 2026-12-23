@@ -402,11 +402,12 @@ async function load(more = false) {
   setMore(false, more ? "Đang tải thêm…" : "");
   // Bỏ tham số rỗng khỏi URL
   const p = new URLSearchParams(Object.entries({ ...state, limit: PAGE, offset: shown }).filter(([, v]) => v !== ""));
-  let res, memes;
+  let res, memes, partial;
   try {
     res = await fetch("/api/memes?" + p, { signal: ctl.signal });
     if (more && !res.ok) throw new Error(res.status);
     memes = res.ok ? await res.json() : [];
+    partial = !more && res.headers.has("X-Partial");
   } catch (e) {
     if (ctl.signal.aborted) return;
     if (!more) toast("Mất kết nối, thử lại sau");
@@ -421,10 +422,34 @@ async function load(more = false) {
     const have = new Set(gridItems.map(m => m.id));
     addToGrid(memes.filter(m => !have.has(m.id)));
   }
-  else if (memes.length) { gridItems = []; buildColumns(); addToGrid(memes); }
-  else { gridItems = []; $("#grid").innerHTML = `<div class="empty">Không có meme nào${state.q ? ` khớp “${esc(state.q)}”` : ""}.</div>`; }
+  else showGrid(memes, partial);
   shown += memes.length;
-  setMore(memes.length === PAGE);
+  if (partial) memes = await refine(p, ctl) ?? memes;
+  if (ctl === loadCtl) setMore(memes.length === PAGE);
+}
+
+function showGrid(memes, searching) {
+  gridItems = [];
+  if (memes.length) { buildColumns(); addToGrid(memes); }
+  else $("#grid").innerHTML = `<div class="empty">${searching ? "Đang tìm…" : `Không có meme nào${state.q ? ` khớp “${esc(state.q)}”` : ""}.`}</div>`;
+}
+
+// Câu tìm mới: server đã trả ngay ảnh khớp chữ, giờ chờ thêm ảnh gần nghĩa (phải chạy model).
+// Người dùng đã cuộn xuống hoặc đang xem ảnh thì không xáo lại lưới, chỉ nối thêm ảnh mới vào cuối
+async function refine(p, ctl) {
+  p.set("full", "1");
+  let memes = null;
+  try {
+    const res = await fetch("/api/memes?" + p, { signal: ctl.signal });
+    if (res.ok) memes = await res.json();
+  } catch {}
+  if (ctl !== loadCtl) return null;
+  if (!memes) { if (!gridItems.length) showGrid([]); return null; }
+  const have = new Set(gridItems.map(m => m.id));
+  if (gridItems.length && (scrollY > 200 || $("#dlg").open)) addToGrid(memes.filter(m => !have.has(m.id)));
+  else if (!gridItems.length || memes.map(m => m.id).join() !== gridItems.map(m => m.id).join()) showGrid(memes);
+  shown = memes.length;
+  return memes;
 }
 
 // ---------- Lưới masonry: mỗi ảnh vào cột đang thấp nhất, cuộn xuống chỉ nối thêm, không xếp lại ảnh cũ ----------
