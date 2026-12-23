@@ -38,6 +38,7 @@ if CLOUD or ON_VERCEL:
 DATA_DIR = Path(os.environ.get("MEME_DATA_DIR") or ROOT / "data")
 UPLOAD_DIR = DATA_DIR / "uploads"  # cloud: chỉ là bản cache/backup trên máy local
 ALLOWED = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
+VIDEO = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4"}  # đuôi file web nhận; trong kho luôn là .mp4
 # Vercel Functions chỉ nhận request tối đa 4,5MB
 MAX_BYTES = 4 * 1024 * 1024 if ON_VERCEL else 20 * 1024 * 1024
 ALLOW_REGISTER = os.environ.get("ALLOW_REGISTER", "1") != "0"

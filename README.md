@@ -32,7 +32,8 @@ Từ đó mỗi lần push lên `main` là Vercel tự deploy.
 
 ## Phân tích ảnh ở máy local
 Mở Claude Code trong thư mục này và nói "phân tích meme". Quy trình nằm trong `CLAUDE.md`; chỉ ảnh chưa có dữ liệu được xử lý.
-Ảnh muốn thêm hàng loạt thì thả vào `inbox/` trước.
+Ảnh, video muốn thêm hàng loạt thì thả vào `inbox/` trước. Video cần ffmpeg (`brew install ffmpeg`); web chỉ nhận trực tiếp MP4 H.264 tối đa 4MB.
+Kho Supabase tạo từ trước khi có video: chạy `.venv/bin/python -m tools.memes bucket` một lần.
 
 ## Ảnh trùng
 Mỗi ảnh có SHA-256 và hai perceptual hash, nên ảnh bị nén lại, đổi cỡ, thêm viền, lật ngang vẫn bị nhận ra khi tải lên.

@@ -147,6 +147,7 @@
   .k { margin-top:2px; font-size:12px; color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .copybtn { min-height:34px; padding:6px 11px; border-radius:10px; font-size:13px; flex:none; }
   .badge { position:absolute; z-index:1; top:16px; left:16px; display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--float); color:var(--ink); pointer-events:none; }
+  .badge.len { left:auto; right:16px; font-variant-numeric:tabular-nums; }
   .badge .ic { width:12px; height:12px; } .badge.ok { color:var(--mint); } .badge.warn { color:var(--warn); }
   .empty { color:var(--ink-2); text-align:center; padding:64px 16px; }
   #more { min-height:44px; margin:8px auto 24px; color:var(--ink-2); text-align:center; }
@@ -212,7 +213,7 @@
   .detail { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:20px; padding:12px; }
   .shot { position:sticky; top:12px; align-self:start; display:grid; place-items:center; border-radius:16px; background:var(--tile); overflow:hidden; }
   .shot { --mh:calc(100dvh - 60px); }
-  .shot img { display:block; width:min(100%, var(--w) * 1px, var(--mh) * var(--w) / var(--h)); max-width:100%; max-height:var(--mh); background:center/100% 100% no-repeat; }
+  .shot :is(img, video) { display:block; width:min(100%, var(--w) * 1px, var(--mh) * var(--w) / var(--h)); max-width:100%; max-height:var(--mh); background:center/100% 100% no-repeat; }
   .info { padding:12px 12px 12px 0; min-width:0; }
   .dhead { display:flex; align-items:flex-start; gap:12px; } .dhead h2 { flex:1; min-width:0; padding-top:5px; }
   .desc { color:var(--ink-2); line-height:1.6; } .status { margin-bottom:6px; font-size:12px; color:var(--ink-3); }
@@ -247,7 +248,7 @@
   .uact { display:flex; flex-wrap:wrap; gap:8px; padding:2px 12px 12px; }
   .cred { margin:14px 0 0; padding:14px; border-radius:16px; background:var(--tile); } .cred dt { font-size:12px; color:var(--ink-3); } .cred dd { margin:0 0 10px; font-size:16px; font-weight:600; overflow-wrap:anywhere; user-select:all; } .cred dd:last-child { margin:0; }
   .duprow { display:grid; grid-template-columns:1fr 1fr 1.1fr; gap:12px; align-items:center; margin-top:10px; padding:10px; border-radius:18px; background:var(--tile); }
-  .duprow figure { margin:0; min-width:0; } .duprow img { display:block; width:100%; height:200px; object-fit:contain; background:var(--tile); border-radius:12px; }
+  .duprow figure { margin:0; min-width:0; } .duprow :is(img, video) { display:block; width:100%; height:200px; object-fit:contain; background:var(--tile); border-radius:12px; }
   .duprow figcaption { margin-top:5px; font-size:12px; color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .duprow .exist { cursor:pointer; } .dupinfo { display:flex; flex-direction:column; gap:8px; } .dupinfo .btn { white-space:normal; }
 
@@ -275,6 +276,7 @@
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M10 3c.9 5.200 2.800 7.100 8 8-5.200.9-7.100 2.800-8 8-.9-5.200-2.800-7.100-8-8 5.200-.9 7.100-2.800 8-8zM19 14.500c.4 2.300 1.200 3.100 3.500 3.500-2.300.4-3.100 1.200-3.500 3.500-.4-2.300-1.200-3.100-3.500-3.500 2.300-.4 3.100-1.200 3.500-3.500z"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 20h16"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="17.5" cy="5.500" r="2.5"/><circle cx="17.5" cy="18.500" r="2.5"/><path d="m8.300 10.800 7-4M8.300 13.200l7 4"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
@@ -296,7 +298,7 @@
   <main>
     <div class="topbar">
       <div class="brand"><img src="/logo.svg?v=2" alt="" width="40" height="40"><div>FindThatMeme<small>Kho meme tiếng Việt</small></div></div>
-      <label class="btn pill" id="uploadBtn" style="display:none"><svg class="ic"><use href="#i-up"/></svg><span>Tải lên</span><input id="file" class="vh" type="file" accept="image/*" multiple aria-label="Tải ảnh lên"></label>
+      <label class="btn pill" id="uploadBtn" style="display:none"><svg class="ic"><use href="#i-up"/></svg><span>Tải lên</span><input id="file" class="vh" type="file" accept="image/*,video/mp4,video/quicktime" multiple aria-label="Tải ảnh, video lên"></label>
       <div id="userbox"></div>
       <button class="btn round" id="theme" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối"><svg class="ic moon"><use href="#i-moon"/></svg><svg class="ic sun"><use href="#i-sun"/></svg></button>
     </div>
@@ -391,7 +393,7 @@ function gridThumb(id) {
   return r && r.bottom > 0 && r.top < innerHeight ? el : null;
 }
 function closeDialog() {
-  const d = $("#dlg"), shot = d.querySelector(".shot img");
+  const d = $("#dlg"), shot = d.querySelector(".shot :is(img, video)");
   if (!d.open) return;
   if (!shot || !canMorph()) return d.close();
   d.classList.add("morph");
@@ -860,7 +862,7 @@ function addToGrid(memes) {
   for (const m of memes) {
     let i = 0;
     for (let k = 1; k < colCount; k++) if (colHeights[k] < colHeights[i]) i = k;
-    cols[i].insertAdjacentHTML("beforeend", card(m, gridItems.length < (holding ? FIRST : colCount * 2)));
+    cols[i].insertAdjacentHTML("beforeend", card(m, !m.duration && gridItems.length < (holding ? FIRST : colCount * 2)));
     // Ước lượng chiều cao theo tỉ lệ ảnh (biết trước từ API) + phần chữ bên dưới
     colHeights[i] += (m.width && m.height ? m.height / m.width : 1) + (m.status === "done" ? 0.32 : 0.25);
     gridItems.push(m);
@@ -877,6 +879,8 @@ window.addEventListener("resize", () => {
 });
 
 // Lưới hiện ảnh thu nhỏ WebP (m.thumb), thiếu thì dùng ảnh gốc. Xem chi tiết, copy, chia sẻ, tải về luôn dùng ảnh gốc (m.url).
+const clock = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+// Video trên lưới chỉ là ảnh bìa, không bao giờ được ưu tiên (first); file video chỉ tải khi mở xem.
 // first: ảnh nằm ngay đầu trang, tải liền thay vì chờ trình duyệt tính xong bố cục. Ảnh khác lúc mới mở trang thì chờ release()
 function card(m, first) {
   const kws = [...m.keywords_vi, ...m.user_tags].slice(0, 10).join(", ");
@@ -886,10 +890,10 @@ function card(m, first) {
               : m.verified ? `<span class="badge ok" title="Claude đã kiểm tra">${ic("check")}Verified</span>` : "";
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : "";
   const done = m.status === "done";
-  return `<div class="card" data-id="${m.id}">${badge}
-    <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(m.thumb)}" data-full="${esc(m.url)}"${dims} alt=""></button>
+  return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : ""}
+    <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(m.thumb)}" ${m.duration ? "" : `data-full="${esc(m.url)}"`}${dims} alt=""></button>
     <div class="meta"><div>${done ? `${m.near?.length ? `<div class="near" title="AI thấy gần nghĩa với câu bạn tìm">${SPARK}${esc(m.near.join(", "))}</div>` : ""}<div class="t">${esc(m.title)}</div><div class="k">${esc(kws)}</div>` : ""}</div>
-      <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${isGif(m.url) ? GIF_TITLE : "Copy ảnh (dán vào Messenger, Zalo…)"}">${isGif(m.url) ? GIF_LABEL : ic("copy") + "Copy"}</button></div></div>`;
+      <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${fileKind(m.url)?.title ?? "Copy ảnh (dán vào Messenger, Zalo…)"}">${fileKind(m.url)?.label ?? ic("copy") + "Copy"}</button></div></div>`;
 }
 
 $("#grid").onclick = async e => {
@@ -912,47 +916,47 @@ $("#grid").addEventListener("pointermove", e => {
 const corsUrl = url => url.startsWith("http") ? url + "?cors=1" : url;
 const downloadUrl = url => url.startsWith("http") ? url + "?download=" : url;
 
-// Trình duyệt không cho ghi GIF động vào clipboard, nên GIF không có nút Copy:
-// điện thoại mở bảng chia sẻ của máy với file GIF gốc, máy tính thì tải file về để kéo vào chat
-const isGif = url => /\.gif$/i.test(url);
-const canShareGif = (() => {
-  try { return matchMedia("(pointer:coarse)").matches && navigator.canShare({ files: [new File([""], "a.gif", { type: "image/gif" })] }); }
-  catch { return false; }
-})();
-const GIF_LABEL = canShareGif ? ic("share") + "Chia sẻ" : ic("down") + "Tải GIF";
-const GIF_TITLE = canShareGif ? "Gửi GIF qua Messenger, Zalo…" : "Tải GIF rồi kéo vào khung chat";
-const sendImage = (url, btn) => !isGif(url) ? copyImage(url, btn) : canShareGif ? shareGif(url, btn) : downloadGif(url, btn);
+// Trình duyệt không cho ghi GIF động hay video vào clipboard, nên hai loại này không có nút Copy:
+// điện thoại mở bảng chia sẻ của máy với file gốc, máy tính thì tải file về để kéo vào chat
+const FILE_KINDS = Object.fromEntries([["gif", "GIF", "image/gif"], ["mp4", "video", "video/mp4"]].map(([ext, name, type]) => {
+  let share = false;
+  try { share = matchMedia("(pointer:coarse)").matches && navigator.canShare({ files: [new File([""], "a." + ext, { type })] }); } catch {}
+  return [ext, { name, type, share, label: share ? ic("share") + "Chia sẻ" : ic("down") + "Tải " + name,
+    title: share ? `Gửi ${name} qua Messenger, Zalo…` : `Tải ${name} rồi kéo vào khung chat` }];
+}));
+const fileKind = url => FILE_KINDS[/\.(gif|mp4)$/i.exec(url)?.[1].toLowerCase()];  // undefined: ảnh tĩnh
+const sendImage = (url, btn) => { const k = fileKind(url); return !k ? copyImage(url, btn) : k.share ? shareFile(url, btn, k) : downloadFile(url, btn, k); };
 
-function downloadGif(url, btn) {
+function downloadFile(url, btn, kind) {
   flyIcon(btn, 0, 12);
   const a = document.createElement("a");
   a.href = downloadUrl(url); a.download = "";
   document.body.append(a); a.click(); a.remove();
-  toast("Đang tải GIF, tải xong kéo file vào khung chat để gửi");
+  toast(`Đang tải ${kind.name}, tải xong kéo file vào khung chat để gửi`);
 }
 
-let gifReady = null;  // GIF tải xong gần nhất, để bấm lại là chia sẻ được ngay
-async function shareGif(url, btn) {
+let fileReady = null;  // file tải xong gần nhất, để bấm lại là chia sẻ được ngay
+async function shareFile(url, btn, kind) {
   if (btn.disabled) return;
-  clearTimeout(btn._h); btn._html = GIF_LABEL; btn.classList.remove("done", "fail");
+  clearTimeout(btn._h); btn._html = kind.label; btn.classList.remove("done", "fail");
   let sent = false;
   try {
-    if (gifReady?.url !== url) {
+    if (fileReady?.url !== url) {
       btn.disabled = true; btn.innerHTML = ic("share") + "Đang tải…"; btn.classList.add("busy");
       const res = await fetch(corsUrl(url));
-      if (!res.ok) throw new Error("không tải được ảnh");
-      gifReady = { url, file: new File([await res.blob()], url.split("/").pop(), { type: "image/gif" }) };
+      if (!res.ok) throw new Error("không tải được file");
+      fileReady = { url, file: new File([await res.blob()], url.split("/").pop(), { type: kind.type }) };
     }
-    btn.classList.remove("busy"); btn.innerHTML = GIF_LABEL; flyIcon(btn, 12, -12);
-    await navigator.share({ files: [gifReady.file] });
+    btn.classList.remove("busy"); btn.innerHTML = kind.label; flyIcon(btn, 12, -12);
+    await navigator.share({ files: [fileReady.file] });
     sent = true;
   } catch (err) {
     // NotAllowedError: tải lâu quá nên trình duyệt không còn coi là thao tác bấm của người dùng
-    if (err.name === "NotAllowedError") toast("GIF đã sẵn sàng, bấm Chia sẻ lần nữa để gửi");
+    if (err.name === "NotAllowedError") toast("Đã tải xong, bấm Chia sẻ lần nữa để gửi");
     else if (err.name !== "AbortError") toast("Không chia sẻ được: " + err.message);
   } finally {
     btn.disabled = false; btn.classList.remove("busy");
-    if (sent) flash(btn, true, "Đã chia sẻ"); else btn.innerHTML = GIF_LABEL;
+    if (sent) flash(btn, true, "Đã chia sẻ"); else btn.innerHTML = kind.label;
   }
 }
 
@@ -1006,14 +1010,15 @@ async function openDetail(id) {
   if (!d.open) d.className = from ? "morph" : "";
   d.dataset.id = id;
   d.innerHTML = `<div class="detail">
-    <div class="shot"><img src="${esc(m.url)}"${size} alt="${esc(m.title || "Ảnh chưa phân tích")}"></div>
+    <div class="shot">${m.duration ? `<video src="${esc(m.url)}" poster="${esc(m.thumb)}"${size} controls autoplay loop playsinline aria-label="${esc(m.title || "Video chưa phân tích")}"></video>`
+      : `<img src="${esc(m.url)}"${size} alt="${esc(m.title || "Ảnh chưa phân tích")}">`}</div>
     <div class="info">
       <div class="dhead"><h2>${esc(m.title || "(chưa phân tích)")}</h2>
         <button class="btn round" id="close" aria-label="Đóng">${ic("x")}</button></div>
       <div class="status">${statusLine}${admin && m.nsfw ? ` · <b class="danger">NSFW</b>` : ""}</div>
       <div class="desc">${esc(m.description || m.error || "")}</div>
-      <div class="actions"><button class="btn primary" id="copyImg">${isGif(m.url) ? GIF_LABEL : ic("copy") + "Copy ảnh"}</button>
-        ${isGif(m.url) && !canShareGif ? "" : `<a class="btn" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}</div>
+      <div class="actions"><button class="btn primary" id="copyImg">${fileKind(m.url)?.label ?? ic("copy") + "Copy ảnh"}</button>
+        ${fileKind(m.url) && !fileKind(m.url).share ? "" : `<a class="btn" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}</div>
       ${sec("Phân loại", m.category ? tagList([m.category]) : "")}
       ${sec("Template", m.template ? tagList([m.template]) : "")}
       ${sec("Chữ trên ảnh (OCR)", m.ocr_text ? `<div class="ocr">${esc(m.ocr_text)}</div>` : "")}
@@ -1033,7 +1038,7 @@ async function openDetail(id) {
         ${ownPending && !admin ? `<button class="btn danger" id="del">Rút lại ảnh</button>` : ""}
       </div>
     </div></div>`;
-  if (from) morph(from, () => d.showModal(), () => d.querySelector(".shot img"), true); else d.showModal();
+  if (from) morph(from, () => d.showModal(), () => d.querySelector(".shot :is(img, video)"), true); else d.showModal();
   d.querySelectorAll(".tag").forEach(t => t.onclick = () => { d.close(); setQuery(t.dataset.q); });
   $("#close").onclick = closeDialog;
   $("#copyImg").onclick = e => sendImage(m.url, e.currentTarget);
@@ -1095,7 +1100,8 @@ function editLabels(m) {
 // Đóng hộp thoại thì bỏ nội dung để trình duyệt giải phóng ảnh gốc và ảnh xem trước (blob)
 $("#dlg").addEventListener("close", e => {
   if (e.target.open) return;  // đã mở lại ngay với nội dung khác
-  e.target.querySelectorAll('img[src^="blob:"]').forEach(i => URL.revokeObjectURL(i.src));
+  e.target.querySelectorAll('[src^="blob:"]').forEach(i => URL.revokeObjectURL(i.src));
+  e.target.querySelectorAll("video").forEach(v => { v.removeAttribute("src"); v.load(); });  // ngừng tải phần còn lại
   e.target.innerHTML = "";
 });
 $("#dlg").addEventListener("click", e => { if (e.target.id === "dlg" && !$("#labelForm, #dlg .keep")) closeDialog(); });  // đang sửa nhãn, tạo tài khoản thì bấm nhầm ra ngoài không mất chữ
@@ -1106,7 +1112,7 @@ fetch("/api/config").then(r => r.json()).then(c => { maxBytes = c.max_bytes; cat
 
 // Ảnh tĩnh quá giới hạn thì nén thành JPEG ngay trên trình duyệt. GIF giữ nguyên vì nén sẽ mất chuyển động.
 async function shrink(file) {
-  if (file.size <= maxBytes || file.type === "image/gif") return file;
+  if (file.size <= maxBytes || file.type === "image/gif" || isVideo(file)) return file;
   const bmp = await createImageBitmap(file);
   const c = document.createElement("canvas");
   const k = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
@@ -1119,21 +1125,49 @@ async function shrink(file) {
   return new File([blob], (file.name || "paste").replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 
+const isVideo = f => f.type.startsWith("video/");
+// Máy chủ không có ffmpeg nên trình duyệt chụp ảnh bìa: khung hình chính giữa, cùng chỗ với poster() trong tools/video.py để so trùng được
+async function makePoster(file) {
+  const v = document.createElement("video"), url = URL.createObjectURL(file);
+  const until = ev => new Promise((ok, no) => {
+    v.addEventListener(ev, ok, { once: true });
+    v.addEventListener("error", () => no(new Error("Trình duyệt không đọc được video này")), { once: true });
+    setTimeout(() => no(new Error("Đọc video quá lâu, thử lại")), 20000);
+  });
+  try {
+    v.muted = v.playsInline = true; v.preload = "auto";
+    const loaded = until("loadeddata");
+    v.src = url;
+    v.play().catch(() => {});  // iPhone không tải khung hình nào nếu chưa phát
+    await loaded;
+    v.pause();
+    const sought = until("seeked");
+    v.currentTime = v.duration / 2;
+    await sought;
+    if (!v.videoWidth) throw new Error("Video không có hình");
+    const c = document.createElement("canvas"), k = Math.min(1, 640 / v.videoWidth, 1280 / v.videoHeight);
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(r, "image/jpeg", .8));
+  } finally { v.removeAttribute("src"); v.load(); URL.revokeObjectURL(url); }
+}
+
 async function postFiles(files, force = false) {
   const fd = new FormData();
+  if (isVideo(files[0])) fd.append("poster", await makePoster(files[0]), "poster.jpg");
   files.forEach(f => fd.append("files", f, f.name || "paste.png"));
   if (force) fd.append("force", "true");
   return api("/api/memes", { method: "POST", body: fd });
 }
 
 async function upload(files) {
-  files = [...files].filter(f => f && f.type.startsWith("image/"));
+  files = [...files].filter(f => f && (f.type.startsWith("image/") || isVideo(f)));
   if (!files.length) return;
-  if (!me) { showLogin(); toast("Đăng nhập để đăng ảnh"); return; }
+  if (!me) { showLogin(); toast("Đăng nhập để đăng ảnh, video"); return; }
   // Gửi từng ảnh một: Vercel giới hạn dung lượng mỗi request
   const res = [];
   for (const [i, f] of files.entries()) {
-    toast(`Đang tải lên ${i + 1}/${files.length} ảnh…`);
+    toast(`Đang tải lên ${i + 1}/${files.length} file…`);
     try {
       files[i] = await shrink(f);
       if (files[i].size > maxBytes) res.push({ name: f.name, error: `${f.name} quá lớn (>${Math.floor(maxBytes / 1048576)}MB)` });
@@ -1145,7 +1179,7 @@ async function upload(files) {
   }
   const dups = res.map((r, i) => ({ ...r, file: files[i] })).filter(r => r.duplicate);
   const err = res.filter(r => r.error), ok = res.length - dups.length - err.length;
-  toast(`Đã tải ${ok} ảnh` + (ok && !isAdmin() ? " (chờ admin duyệt)" : "") + (dups.length ? `, ${dups.length} ảnh trùng/nghi trùng` : "") + (err.length ? `, ${err.length} lỗi: ${err[0].error}` : ""));
+  toast(`Đã tải ${ok} file` + (ok && !isAdmin() ? " (chờ admin duyệt)" : "") + (dups.length ? `, ${dups.length} file trùng/nghi trùng` : "") + (err.length ? `, ${err.length} lỗi: ${err[0].error}` : ""));
   setQuery(""); loadCats();
   if (dups.length) showDuplicates(dups);
 }
@@ -1158,8 +1192,8 @@ function showDuplicates(dups) {
     const exact = r.duplicate === "exact", sure = exact || m.level === "trùng";
     const sim = Math.round((1 - m.distance / 64) * 100);
     return `<div class="duprow" data-i="${i}">
-      <figure><img src="${URL.createObjectURL(r.file)}"><figcaption>Ảnh mới: ${esc(r.name)}</figcaption></figure>
-      <figure class="exist" data-id="${m.meme.id}">${m.meme.url ? `<img src="${esc(m.meme.url)}">` : ""}
+      <figure>${isVideo(r.file) ? `<video src="${URL.createObjectURL(r.file)}" controls muted playsinline></video>` : `<img src="${URL.createObjectURL(r.file)}">`}<figcaption>${isVideo(r.file) ? "Video" : "Ảnh"} mới: ${esc(r.name)}</figcaption></figure>
+      <figure class="exist" data-id="${m.meme.id}">${m.meme.url ? `<img src="${esc(m.meme.duration ? m.meme.thumb : m.meme.url)}">` : ""}
         <figcaption>Đã có: ${esc(m.meme.title || "#" + m.meme.id)}${r.matches.length > 1 ? ` (+${r.matches.length - 1} ảnh giống)` : ""}</figcaption></figure>
       <div class="dupinfo">
         <b class="${sure ? "danger" : "warn"}">${exact ? "Trùng y hệt" : sure ? `Trùng (giống ${sim}%)` : `Nghi trùng (giống ${sim}%)`}</b>
@@ -1190,8 +1224,8 @@ function showDuplicates(dups) {
 // Sổ ảnh trùng (admin): xem từng cặp, giữ một ảnh hoặc đánh dấu là khác nhau
 async function showPairs() {
   const pairs = await api("/api/duplicates"), d = $("#dlg");
-  const side = m => `<figure class="exist" data-id="${m.id}"><img src="${esc(m.url)}">
-    <figcaption>#${m.id} ${esc(m.title || "(chưa phân tích)")} · ${m.width}×${m.height}</figcaption></figure>`;
+  const side = m => `<figure class="exist" data-id="${m.id}"><img src="${esc(m.duration ? m.thumb : m.url)}">
+    <figcaption>#${m.id} ${esc(m.title || "(chưa phân tích)")} · ${m.width}×${m.height}${m.duration ? ` · video ${clock(m.duration)}` : ""}</figcaption></figure>`;
   d.className = "";
   d.innerHTML = `<div class="pad"><h2>Ảnh nghi trùng trong kho (${pairs.length} cặp)</h2>
     <div class="muted" style="margin-bottom:14px">Giữ một ảnh thì ảnh kia bị xoá hẳn; dữ liệu phân tích và tag thủ công được chuyển sang ảnh giữ lại.</div>

@@ -10,6 +10,7 @@ những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì b
 - `app/db.py` – schema, tìm kiếm không dấu, sổ ảnh trùng · `app/pg.py` – kết nối Postgres, dịch cú pháp SQLite · `app/storage.py` – lưu ảnh
 - `app/tagger.py` – danh mục (`CATEGORIES`) và chuẩn hoá JSON tag
 - `app/ranking.py` – chấm điểm xếp hạng kết quả tìm · `app/vectors.py` + `app/model/` – vector nghĩa · `app/semantic.py` + `app/meanings.py` – bảng nhóm nghĩa
+- `app/mp4.py` – kiểm tra và làm sạch video (không cần ffmpeg) · `tools/video.py` – chuyển mã, ảnh bìa, tờ khung hình (ffmpeg, chỉ ở máy local)
 - `tools/memes.py` – CLI cho Claude · `tools/push_cloud.py` – đẩy kho local lên cloud lần đầu
 - `data/uploads/` – ở chế độ cloud chỉ là cache/backup, CLI tự tải ảnh còn thiếu về · `inbox/` – nơi người dùng thả ảnh thủ công
 - `.env` – chứa token: **không đọc, không in nội dung file này ra**; chỉ sửa đúng dòng cần sửa bằng `sed`
@@ -34,10 +35,26 @@ Chạy lệnh từ thư mục gốc dự án bằng `.venv/bin/python -m tools.m
 5. Với từng ảnh: **mở ảnh bằng Read** và tự quan sát, rồi viết JSON đầy đủ và `save <id> -` (đọc từ stdin, dùng heredoc).
    Để tiết kiệm hạn mức, trước đó thu nhỏ ảnh (cạnh dài 800px, JPEG) vào thư mục tạm rồi Read bản thu nhỏ; chữ trên ảnh
    vẫn đọc rõ. Xem và `save` theo lô 5 ảnh. Với GIF chỉ thấy được frame đầu – ghi chú điều đó nếu nội dung có vẻ
-   phụ thuộc chuyển động.
+   phụ thuộc chuyển động. Video thì xem mục "Video".
 6. Cuối cùng báo cáo ngắn: nhập bao nhiêu, phân tích bao nhiêu, còn lại bao nhiêu, cặp trùng nào cần người dùng quyết.
 
 Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tốn hạn mức sử dụng.
+
+## Video
+- Video là một dòng trong `memes` có `duration` (giây); ảnh thì `duration` = NULL. Trong kho luôn là `.mp4` H.264 + AAC, ảnh bìa nằm ở `thumb/<tên>.webp`.
+- Web chỉ nhận MP4/MOV H.264 + AAC, tối đa 4MB và `mp4.MAX_SECONDS`, vì Vercel không có ffmpeg. Trình duyệt chụp ảnh bìa (`makePoster`) gửi kèm trong `poster`.
+  File nặng hơn hoặc loại khác (HEVC, VP9, WebM...) thì thả vào `inbox/`: ffmpeg tự chuyển mã, thu về tối đa 1280px.
+- `app/mp4.py` xoá GPS, ngày quay và track lạ bằng cách ghi đè số 0, không dời byte nào. Thêm loại hộp vào `KEEP` thì phải chắc nó không chứa thông tin riêng tư.
+- Khi phân tích: `todo` trả về một tờ ghép 9 khung hình (trái sang phải, trên xuống dưới). Đọc cả mạch chuyện, không chỉ một khung. Claude không nghe được tiếng,
+  nên `todo` in kèm **lời thoại do máy chép** (`video.transcript`, whisper-cli chạy ngay trên máy, không gửi đi đâu; lưu ở `data/previews/<tên>.txt`).
+  - Lời chép có thể sai hoặc bịa ra khi chỉ có nhạc, nhất là khi ngôn ngữ đoán được không hợp với video (vd video Việt mà ra `en`, `ru`): đối chiếu với phụ đề, hình và tên gốc. Câu nói chính nghe hợp lý thì đưa vào `keywords_vi` và mô tả;
+    `ocr_text` chỉ ghi chữ nhìn thấy trên hình. Không chắc thì đừng dùng, và báo người dùng những video cần họ bổ sung.
+  - Cần `brew install whisper-cpp` và model `ggml-large-v3-turbo-q5_0.bin` (574MB, từ huggingface.co/ggerganov/whisper.cpp) đặt trong `data/models/`.
+    Thiếu thì `todo` vẫn chạy, chỉ không có lời thoại; hỏi người dùng trước khi tải.
+- Chống trùng: hash tính trên khung hình chính giữa, chỉ so video với video dài chênh nhau tối đa 1 giây. Video cùng hình có thể khác tiếng nên `inbox` luôn đưa vào
+  `_nghi_trung/`, không tự kết luận là trùng. Không bắt được video bị cắt ngắn.
+- Lưới chỉ hiện ảnh bìa và không ưu tiên tải nó lúc mở trang; file video chỉ tải khi bấm vào xem.
+- Bucket trên Supabase phải cho phép `video/mp4`: chạy `tools.memes bucket` một lần (và mỗi khi đổi loại file trong `app/config.py`).
 
 ## Tài khoản & phân quyền (`app/auth.py`)
 | Vai trò | Quyền |

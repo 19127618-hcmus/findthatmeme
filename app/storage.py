@@ -36,11 +36,13 @@ def _api(method: str, path: str, headers: dict | None = None, **kw) -> httpx.Res
     return r
 
 
-def create_bucket() -> None:
-    """Tạo bucket công khai nếu chưa có."""
-    if BUCKET not in {b["id"] for b in _api("GET", "bucket/").json()}:
-        _api("POST", "bucket/", json={"id": BUCKET, "name": BUCKET, "public": True, "file_size_limit": 20 * 1024 * 1024,
-                                      "allowed_mime_types": sorted(set(config.ALLOWED.values()))})
+def setup_bucket() -> None:
+    """Tạo bucket công khai, hoặc cập nhật loại file được nhận nếu đã có."""
+    rules = {"public": True, "file_size_limit": 20 * 1024 * 1024, "allowed_mime_types": sorted({*config.ALLOWED.values(), *config.VIDEO.values()})}
+    if BUCKET in {b["id"] for b in _api("GET", "bucket/").json()}:
+        _api("PUT", f"bucket/{BUCKET}", json=rules)
+    else:
+        _api("POST", "bucket/", json={"id": BUCKET, "name": BUCKET, **rules})
 
 
 def thumb_name(filename: str) -> str:
@@ -108,19 +110,22 @@ def existing_thumbs() -> set[str]:
 
 def _upload(name: str, data: bytes) -> None:
     _api("POST", f"object/{BUCKET}/{name}", content=data, headers={
-        "Content-Type": config.ALLOWED[Path(name).suffix.lower()], "x-upsert": "true", "cache-control": "max-age=31536000"})
+        "Content-Type": (config.ALLOWED | config.VIDEO)[Path(name).suffix.lower()], "x-upsert": "true", "cache-control": "max-age=31536000"})
 
 
-def put(filename: str, data: bytes) -> str | None:
-    """Lưu ảnh gốc kèm ảnh thu nhỏ, trả về URL công khai của ảnh gốc (None nếu lưu local).
+def put(filename: str, data: bytes, poster: bytes | None = None) -> str | None:
+    """Lưu file gốc kèm ảnh thu nhỏ, trả về URL công khai của file gốc (None nếu lưu local). poster: ảnh bìa, bắt buộc với video.
     Tên file là hash nội dung nên ghi đè là vô hại."""
+    if poster and not put_thumb(filename, poster):  # video không có gì khác để hiện trên lưới
+        raise RuntimeError("Không lưu được ảnh bìa của video")
     if not config.ON_VERCEL:
         config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         if not (config.UPLOAD_DIR / filename).exists():
             (config.UPLOAD_DIR / filename).write_bytes(data)
     if config.CLOUD:
         _upload(filename, data)
-    put_thumb(filename, data)
+    if not poster:
+        put_thumb(filename, data)
     if not config.CLOUD:
         return None
     return f"{config.SUPABASE_URL}/storage/v1/object/public/{BUCKET}/{filename}"

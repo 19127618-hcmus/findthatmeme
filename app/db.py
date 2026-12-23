@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS memes (
     width INTEGER, height INTEGER,
     approved    INTEGER NOT NULL DEFAULT 1,
     uploaded_by INTEGER,
-    blob_url    TEXT                               -- URL trên Supabase Storage, NULL = ảnh nằm ở data/uploads
+    blob_url    TEXT,                              -- URL trên Supabase Storage, NULL = ảnh nằm ở data/uploads
+    duration    REAL                               -- số giây của video, NULL = ảnh
 );
 -- Sổ ghi chú các cặp ảnh trùng/nghi trùng, luôn lưu a_id < b_id
 CREATE TABLE IF NOT EXISTS dup_pairs (
@@ -73,6 +74,7 @@ LATER_COLUMNS = {
     "verified": "INTEGER DEFAULT 0", "verified_at": "TEXT", "phash": "TEXT", "dhash": "TEXT",
     "original_name": "TEXT", "width": "INTEGER", "height": "INTEGER",
     "approved": "INTEGER NOT NULL DEFAULT 1", "uploaded_by": "INTEGER", "blob_url": "TEXT",
+    "duration": "REAL",
 }
 
 
@@ -124,16 +126,16 @@ def connect():
 
 def init(conn) -> None:
     from . import auth
-    if conn.columns("query_vectors"):  # bảng thêm sau cùng
+    if "duration" in conn.columns("memes"):  # cột thêm sau cùng
         return  # đã là schema mới nhất - khởi động nguội trên Vercel chỉ tốn 1 lượt mạng
     script = SCHEMA + auth.SCHEMA + (FTS_PG if conn.kind == "pg" else FTS_SQLITE)
     # Khoá để hai máy chủ khởi động cùng lúc không tạo bảng chồng nhau
     lock = [("SELECT pg_advisory_xact_lock(7463)", ())] if conn.kind == "pg" else []
     conn.batch(lock + [(s, ()) for s in split_sql(script)])
     cols = conn.columns("memes")
-    for name, decl in LATER_COLUMNS.items():
-        if name not in cols:
-            conn.execute(f"ALTER TABLE memes ADD COLUMN {name} {decl}")
+    guard = "IF NOT EXISTS " if conn.kind == "pg" else ""
+    conn.batch(lock + [(f"ALTER TABLE memes ADD COLUMN {guard}{name} {decl}", ())
+                       for name, decl in LATER_COLUMNS.items() if name not in cols])
     if "blob_url" not in cols:  # DB từ bản cũ: không còn model tự động, ảnh đang chờ/lỗi chuyển cho Claude
         conn.execute("UPDATE memes SET status='review', error=NULL WHERE status IN ('pending', 'error')")
     conn.commit()
@@ -153,24 +155,37 @@ def image_size(data: bytes) -> tuple[int, int] | tuple[None, None]:
         return None, None
 
 
-def find_duplicates(conn, data: bytes) -> dict:
+SAME_LENGTH = 1.0  # giây: hai video chỉ được coi là có thể trùng khi dài gần bằng nhau
+
+
+def _comparable(a: float | None, b: float | None) -> bool:
+    """Ảnh chỉ so với ảnh, video với video cùng độ dài: nhiều video dùng chung một cảnh nhưng khác tiếng, khác lời."""
+    return a is None and b is None or a is not None and b is not None and abs(a - b) <= SAME_LENGTH
+
+
+def find_duplicates(conn, data: bytes, poster: bytes | None = None) -> dict:
     """Kiểm tra trùng cho ảnh mới. Trả về {"exact": id|None, "similar": [(id, distance)], "hashes": (ph, dh),
-    "sha256", "ext", "data"}; data là ảnh đã bỏ thông tin ẩn, ext theo nội dung thật. Ném ValueError/OSError nếu ảnh không dùng được."""
+    "sha256", "ext", "data", "size", "duration", "poster"};
+    data là file đã bỏ thông tin ẩn, ext theo nội dung thật. Ném ValueError/OSError nếu không dùng được.
+    poster: ảnh khung hình chính giữa, có nghĩa data là video; hash tính trên ảnh này."""
     from PIL import Image
 
-    from . import imgclean, imghash
-    with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "GIF", "WEBP"]) as im:  # JPEG gồm cả MPO
+    from . import imgclean, imghash, mp4
+    video = mp4.clean(data) if poster else None
+    with Image.open(io.BytesIO(poster or data), formats=["JPEG", "PNG", "GIF", "WEBP"]) as im:  # JPEG gồm cả MPO
         if im.width * im.height > MAX_PIXELS:
             raise ValueError("Ảnh có quá nhiều điểm ảnh")
-        ext = FORMATS[im.format]
-        clean = imgclean.clean(data, ext, im.getexif().get(0x0112, 1))
+        ext = ".mp4" if video else FORMATS[im.format]
+        clean = video["data"] if video else imgclean.clean(data, ext, im.getexif().get(0x0112, 1))
         cands = imghash.compute_with_mirror(im)
     digest = hashlib.sha256(clean).hexdigest()
     same = {digest, hashlib.sha256(data).hexdigest()}  # ảnh cũ trong kho được băm khi còn nguyên thông tin ẩn
-    rows = conn.execute("SELECT id, sha256, phash, dhash FROM memes").fetchall()
+    rows = conn.execute("SELECT id, sha256, phash, dhash, duration FROM memes").fetchall()
+    duration = video and video["duration"]
     exact = next((r["id"] for r in rows if r["sha256"] in same), None)
-    similar = imghash.find_similar(cands, [(r["id"], r["phash"], r["dhash"]) for r in rows])
-    return {"data": clean, "ext": ext, "sha256": digest, "exact": exact, "similar": similar, "hashes": cands[0]}
+    similar = imghash.find_similar(cands, [(r["id"], r["phash"], r["dhash"]) for r in rows if _comparable(duration, r["duration"])])
+    return {"data": clean, "ext": ext, "sha256": digest, "exact": exact, "similar": similar, "hashes": cands[0], "poster": poster,
+            "size": (video["width"], video["height"]) if video else image_size(clean), "duration": duration}
 
 
 def add_meme(conn, dup: dict, original_name: str, approved: int = 1,
@@ -178,12 +193,12 @@ def add_meme(conn, dup: dict, original_name: str, approved: int = 1,
     """Lưu ảnh (dup: kết quả của find_duplicates) + thêm vào kho ở trạng thái chờ Claude. Nếu giống ảnh có sẵn (đã được --force) thì ghi vào sổ trùng.
     Ném sqlite3.IntegrityError nếu vừa có người đăng đúng ảnh này."""
     data, filename = dup["data"], f"{dup['sha256'][:16]}{dup['ext']}"
-    url = storage.put(filename, data)
-    w, h = image_size(data)
+    url = storage.put(filename, data, dup["poster"])
     meme_id = conn.execute(
         "INSERT INTO memes(filename, sha256, phash, dhash, status, original_name, approved, uploaded_by, width, height,"
-        " blob_url) VALUES (?,?,?,?,'review',?,?,?,?,?,?) RETURNING id",
-        (filename, dup["sha256"], *dup["hashes"], original_name, approved, uploaded_by, w, h, url)).fetchone()["id"]
+        " blob_url, duration) VALUES (?,?,?,?,'review',?,?,?,?,?,?,?) RETURNING id",
+        (filename, dup["sha256"], *dup["hashes"], original_name, approved, uploaded_by, *dup["size"], url,
+         dup["duration"])).fetchone()["id"]
     conn.commit()
     note_pairs(conn, [(meme_id, other, d) for other, d in dup["similar"]])
     return meme_id
@@ -215,14 +230,14 @@ def note_pairs(conn, pairs) -> None:
 def scan_duplicates(conn) -> int:
     """So mọi cặp ảnh trong kho, ghi cặp mới vào sổ. Trả về số cặp mới."""
     from . import imghash
-    rows = conn.execute("SELECT id, phash, dhash FROM memes WHERE phash IS NOT NULL ORDER BY id").fetchall()
+    rows = conn.execute("SELECT id, phash, dhash, duration FROM memes WHERE phash IS NOT NULL ORDER BY id").fetchall()
     known = {(r["a_id"], r["b_id"]) for r in conn.execute("SELECT a_id, b_id FROM dup_pairs")}
-    items = [(r["id"], int(r["phash"], 16), int(r["dhash"], 16)) for r in rows]
+    items = [(r["id"], int(r["phash"], 16), int(r["dhash"], 16), r["duration"]) for r in rows]
     new = []
-    for i, (a, pa, da) in enumerate(items):
-        for b, pb, dd in items[i + 1:]:
+    for i, (a, pa, da, ta) in enumerate(items):
+        for b, pb, dd, tb in items[i + 1:]:
             d = max((pa ^ pb).bit_count(), (da ^ dd).bit_count())
-            if d <= imghash.SIMILAR_MAX and (a, b) not in known:
+            if d <= imghash.SIMILAR_MAX and (a, b) not in known and _comparable(ta, tb):
                 new.append((a, b, d))
     note_pairs(conn, new)
     return len(new)
@@ -275,11 +290,11 @@ def merge_duplicate(conn, keep: int, drop: int) -> bool:
 
 # Danh sách ảnh chỉ lấy và trả về những gì thẻ ảnh trên web cần; bấm vào ảnh thì web gọi /api/memes/{id} lấy đủ
 CARD_COLUMNS = ", ".join("m." + c for c in ("id", "filename", "blob_url", "title", "keywords_vi", "user_tags", "status",
-                                            "approved", "verified", "width", "height"))
+                                            "approved", "verified", "width", "height", "duration"))
 # Thêm các cột mà app/ranking.py chấm điểm
 SEARCH_COLUMNS = CARD_COLUMNS + "".join(", m." + c for c in ("description", "ocr_text", "template", "category", "characters",
                                                              "emotions", "keywords_en", "use_cases"))
-CARD_FIELDS = ("id", "url", "thumb", "title", "user_tags", "status", "approved", "verified", "width", "height", "near")
+CARD_FIELDS = ("id", "url", "thumb", "title", "user_tags", "status", "approved", "verified", "width", "height", "duration", "near")
 CARD_KEYWORDS = 10
 
 

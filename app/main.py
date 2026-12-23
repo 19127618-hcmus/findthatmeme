@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, config, db, ranking, tagger, vectors
+from . import auth, config, db, mp4, ranking, tagger, vectors
 
 MAX_FILES_PER_UPLOAD = 30
 
@@ -280,9 +280,10 @@ def public_config():
 # ---------- Đăng ảnh ----------
 
 @app.post("/api/memes")
-def upload(files: list[UploadFile], force: bool = Form(False), user=Depends(require_user)):
+def upload(files: list[UploadFile], force: bool = Form(False), poster: UploadFile | None = None, user=Depends(require_user)):
     """force=True: người dùng đã xác nhận ảnh "nghi trùng" không phải trùng (vẫn ghi vào sổ trùng để admin xem lại).
-    Trùng y hệt thì luôn chặn. Ảnh mới ở trạng thái "review" cho đến khi Claude phân tích ở máy local."""
+    Trùng y hệt thì luôn chặn. Ảnh mới ở trạng thái "review" cho đến khi Claude phân tích ở máy local.
+    Video gửi từng cái một, kèm poster = ảnh khung hình chính giữa do trình duyệt chụp (Vercel không có ffmpeg)."""
     if len(files) > MAX_FILES_PER_UPLOAD:
         raise HTTPException(400, f"Tối đa {MAX_FILES_PER_UPLOAD} ảnh mỗi lần")
     approved = 1 if user["role"] == "admin" else 0
@@ -291,7 +292,9 @@ def upload(files: list[UploadFile], force: bool = Form(False), user=Depends(requ
             pending = conn.execute("SELECT COUNT(*) n FROM memes WHERE uploaded_by=? AND approved=0", (user["id"],)).fetchone()["n"]
         if pending + len(files) > auth.MAX_PENDING:
             raise HTTPException(429, f"Bạn đang có {pending} ảnh chờ duyệt, chờ admin duyệt bớt rồi đăng tiếp")
-    return [_upload_one(f, force, approved, user) for f in files]
+    if poster and len(files) > 1:
+        raise HTTPException(400, "Mỗi lần chỉ đăng được một video")
+    return [_upload_one(f, force, approved, user, poster) for f in files]
 
 
 def _brief(meme_id: int, user: dict) -> dict:
@@ -299,17 +302,24 @@ def _brief(meme_id: int, user: dict) -> dict:
     r = db.row_to_dict(conn.execute("SELECT * FROM memes WHERE id=?", (meme_id,)).fetchone())
     public = r["approved"] and r["status"] == "done"
     seen = public or user["role"] == "admin" or r["uploaded_by"] == user["id"]
-    return {"id": r["id"], "url": r["url"] if seen else None, "approved": r["approved"],
+    return {"id": r["id"], "url": r["url"] if seen else None, "thumb": r["thumb"] if seen else None, "duration": r["duration"], "approved": r["approved"],
             "title": r["title"] if public else "(ảnh đang chờ duyệt)"}
 
 
-def _upload_one(f: UploadFile, force: bool, approved: int, user: dict) -> dict:
+MAX_POSTER = 1024 * 1024
+
+
+def _upload_one(f: UploadFile, force: bool, approved: int, user: dict, poster: UploadFile | None) -> dict:
     from PIL.Image import DecompressionBombError
 
     from . import imghash
     ext = Path(f.filename or "").suffix.lower()
-    if ext not in config.ALLOWED:
+    video = ext in config.VIDEO
+    if not video and ext not in config.ALLOWED:
         return {"name": f.filename, "error": "Định dạng không hỗ trợ"}
+    cover = poster.file.read(MAX_POSTER + 1) if video and poster else None
+    if video and not 0 < len(cover or b"") <= MAX_POSTER:
+        return {"name": f.filename, "error": "Trình duyệt không chụp được ảnh bìa của video này"}
     data = f.file.read(config.MAX_BYTES + 1)
     if len(data) > config.MAX_BYTES:
         return {"name": f.filename, "error": f"File quá lớn (>{config.MAX_BYTES // 1024 // 1024}MB)"}
@@ -318,7 +328,9 @@ def _upload_one(f: UploadFile, force: bool, approved: int, user: dict) -> dict:
         if user["role"] != "admin" and not auth.allow(conn, "upload", user["id"]):
             return {"name": f.filename, "error": "Bạn đăng quá nhiều ảnh, thử lại sau một giờ"}
         try:
-            dup = db.find_duplicates(conn, data)
+            dup = db.find_duplicates(conn, data, cover)
+        except mp4.VideoError as e:
+            return {"name": f.filename, "error": str(e)}
         except (OSError, ValueError, SyntaxError, DecompressionBombError):  # Pillow không đọc được ảnh
             return {"name": f.filename, "error": "File ảnh bị hỏng hoặc không đọc được"}
         if not dup["exact"] and dup["similar"] and not force:
@@ -590,7 +602,7 @@ def page_csp() -> str:
     hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in scripts)
     images = config.SUPABASE_URL if config.CLOUD else ""
     return (f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; font-src 'self'; manifest-src 'self'; "
-            f"img-src 'self' blob: data: {images}; connect-src 'self' {images}; worker-src 'self'; "
+            f"img-src 'self' blob: data: {images}; media-src 'self' blob: {images}; connect-src 'self' {images}; worker-src 'self'; "
             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 

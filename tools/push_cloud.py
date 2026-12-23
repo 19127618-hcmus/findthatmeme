@@ -20,7 +20,7 @@ def main() -> None:
     src = db.connect_local()
     db.init(src)
     dst = db.connect()
-    storage.create_bucket()
+    storage.setup_bucket()
 
     cloud = {r["sha256"]: r["id"] for r in dst.execute("SELECT id, sha256 FROM memes")}
     used_ids = set(cloud.values())
@@ -68,7 +68,8 @@ def insert(dst, table: str, row: dict) -> None:
 
 def push_one(dst, row: dict) -> None:
     """Ảnh trước, DB sau: dòng đã có trên cloud nghĩa là ảnh chắc chắn đã lên."""
-    row["blob_url"] = storage.put(row["filename"], (config.UPLOAD_DIR / row["filename"]).read_bytes())
+    poster = (config.UPLOAD_DIR / storage.thumb_name(row["filename"])).read_bytes() if row["duration"] else None
+    row["blob_url"] = storage.put(row["filename"], (config.UPLOAD_DIR / row["filename"]).read_bytes(), poster)
     cols = ", ".join(row)
     dst.batch([(f"INSERT INTO memes({cols}) VALUES ({', '.join('?' * len(row))})", list(row.values())),
                db.fts_insert(dst, row), *vectors.store_sql(dst, db.row_to_dict(row))])

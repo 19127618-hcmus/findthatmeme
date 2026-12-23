@@ -12,38 +12,62 @@ Làm việc trên kho cloud nếu .env có SUPABASE_DB_URL, không thì trên da
     .venv/bin/python -m tools.memes merge <id giữ> <id xoá>     # trùng thật: giữ 1, XOÁ HẲN ảnh kia
     .venv/bin/python -m tools.memes thumbs           # tạo ảnh thu nhỏ WebP cho ảnh còn thiếu
     .venv/bin/python -m tools.memes vectors [--all]  # tính vector cho ảnh còn thiếu và cho mọi tag, để tìm tag khỏi chờ model (--all: tính lại hết)
+    .venv/bin/python -m tools.memes bucket           # cập nhật loại file mà kho ảnh trên Supabase được nhận
     .venv/bin/python -m tools.memes approvals | approve <id..> | reject <id..>
 """
 
 import json
 import shutil
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image
 
-from app import config, db, imghash, semantic, storage, tagger, vectors
+from app import config, db, imghash, mp4, semantic, storage, tagger, vectors
+from tools import video
 
 INBOX = config.ROOT / "inbox"
 PREVIEWS = config.DATA_DIR / "previews"
-ALLOWED = config.ALLOWED
+ALLOWED = config.ALLOWED.keys() | video.VIDEO_IN
 
 conn = db.connect()
 
 
 def view_path(row) -> str:
-    """Đường dẫn ảnh trên máy (tự tải từ cloud nếu chưa có); webp/gif được đổi sang PNG để Claude xem được."""
+    """Đường dẫn ảnh trên máy (tự tải từ cloud nếu chưa có); webp/gif được đổi sang PNG để Claude xem được,
+    video thành một tờ ghép 9 khung hình."""
     src = storage.local_path(row["filename"], row["blob_url"])
     if src.suffix.lower() in {".jpg", ".jpeg", ".png"}:
         return str(src)
     PREVIEWS.mkdir(parents=True, exist_ok=True)
+    if src.suffix.lower() == ".mp4":
+        dst = PREVIEWS / (src.stem + ".jpg")
+        if not dst.exists():
+            video.sheet(src, dst)
+        return str(dst)
     dst = PREVIEWS / (src.stem + ".png")
     if not dst.exists():
         with Image.open(src) as im:
             im.seek(0)
             im.convert("RGB").save(dst)
     return str(dst)
+
+
+def spoken(row) -> str:
+    """Lời thoại của video, lưu lại cạnh tờ khung hình để lần sau khỏi nghe lại."""
+    if not video.WHISPER.exists():
+        return "(chưa chép được lời: thiếu model, xem mục Video trong CLAUDE.md)"
+    f = PREVIEWS / (Path(row["filename"]).stem + ".txt")
+    if not f.exists():
+        try:
+            text = video.transcript(storage.local_path(row["filename"], row["blob_url"]))
+        except mp4.VideoError as e:
+            return f"(không chép được lời: {e})"
+        PREVIEWS.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+    return f.read_text(encoding="utf-8") or "(không nghe thấy lời)"
 
 
 def cmd_stats():
@@ -80,9 +104,21 @@ def _move(p: Path, sub: str) -> Path:
 def import_file(p: Path, force: bool = False):
     """Trùng chắc chắn -> inbox/_trung/. Nghi trùng -> inbox/_nghi_trung/ để Claude so sánh bằng mắt,
     nếu không phải trùng thì chạy: import <file> --force."""
-    data = p.read_bytes()
     try:
-        dup = db.find_duplicates(conn, data)
+        if p.suffix.lower() in video.VIDEO_IN:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "video.mp4"
+                video.to_mp4(p, out)
+                data = out.read_bytes()
+                if len(data) > config.MAX_BYTES:
+                    raise mp4.VideoError("Video vẫn quá nặng sau khi nén")
+                dup = db.find_duplicates(conn, data, video.poster(out))
+        else:
+            dup = db.find_duplicates(conn, p.read_bytes())
+    except mp4.VideoError as e:
+        print(f"LỖI ({e}): {p.name} -> inbox/_loi/")
+        _move(p, "_loi")
+        return
     except Exception:
         print(f"LỖI (không đọc được ảnh): {p.name} -> inbox/_loi/")
         _move(p, "_loi")
@@ -95,7 +131,7 @@ def import_file(p: Path, force: bool = False):
         best_id, best_d = dup["similar"][0]
         others = ", ".join(f"#{i}(d={d})" for i, d in dup["similar"])
         best = conn.execute("SELECT filename, blob_url FROM memes WHERE id=?", (best_id,)).fetchone()
-        if best_d <= imghash.DUP_MAX:
+        if best_d <= imghash.DUP_MAX and not dup["duration"]:  # video cùng hình vẫn có thể khác tiếng, để người xem lại
             dst = _move(p, "_trung")
             print(f"TRÙNG (d={best_d}) với {others}: {p.name} -> {dst}")
         else:
@@ -158,7 +194,8 @@ def cmd_thumbs():
 
     def make(r) -> bool:
         try:
-            return storage.put_thumb(r["filename"], storage.local_path(r["filename"], r["blob_url"]).read_bytes())
+            src = storage.local_path(r["filename"], r["blob_url"])
+            return storage.put_thumb(r["filename"], video.poster(src) if src.suffix == ".mp4" else src.read_bytes())
         except Exception as e:
             print(f"#{r['id']}: không đọc được ảnh gốc: {e}")
             return False
@@ -197,6 +234,13 @@ def cmd_vectors(*flags):
     print(f"Đã lưu sẵn vector cho {len(pairs)} câu tìm")
 
 
+def cmd_bucket():
+    if not config.CLOUD:
+        sys.exit("Kho đang là LOCAL, không có bucket")
+    storage.setup_bucket()
+    print("Đã cập nhật: bucket nhận ảnh và video MP4")
+
+
 def cmd_different(a, b):
     print("Đã ghi: không trùng" if db.mark_different(conn, int(a), int(b)) else "Cặp này không có trong sổ (chạy dupes trước)")
 
@@ -207,12 +251,17 @@ def cmd_merge(keep, drop):
 
 
 def cmd_todo(limit="1000000"):
-    rows = conn.execute("SELECT id, filename, blob_url, original_name, user_tags FROM memes WHERE status != 'done'"
+    rows = conn.execute("SELECT id, filename, blob_url, original_name, user_tags, duration FROM memes WHERE status != 'done'"
                         " ORDER BY id LIMIT ?", (int(limit),)).fetchall()
     if not rows:
         print("Mọi ảnh trong kho đều đã có dữ liệu")
     for r in rows:
-        print(f"#{r['id']} {view_path(r)} | tên gốc: {r['original_name'] or '?'}")
+        path = view_path(r)
+        sound = r["duration"] and video.probe(storage.local_path(r["filename"], r["blob_url"]))["audio"]
+        kind = f" | VIDEO {r['duration']:.1f}s, {'CÓ TIẾNG' if sound else 'không tiếng'}, 9 khung hình" if r["duration"] else ""
+        print(f"#{r['id']} {path}{kind} | tên gốc: {r['original_name'] or '?'}")
+        if sound:
+            print("    LỜI THOẠI (máy nghe, có thể sai):\n" + "\n".join("    " + s for s in spoken(r).splitlines()))
 
 
 def cmd_show(meme_id):
@@ -221,6 +270,8 @@ def cmd_show(meme_id):
         sys.exit(f"Không có meme #{meme_id}")
     d = db.row_to_dict(r)
     d["view_path"] = view_path(r)
+    if r["duration"]:
+        d["spoken"] = spoken(r)
     print(json.dumps(d, ensure_ascii=False, indent=1))
 
 
@@ -237,7 +288,7 @@ def cmd_save(meme_id, src):
 
 if __name__ == "__main__":
     cmds = {"stats": cmd_stats, "inbox": cmd_inbox, "todo": cmd_todo, "show": cmd_show, "save": cmd_save,
-            "different": cmd_different, "merge": cmd_merge, "import": cmd_import, "dupes": cmd_dupes, "thumbs": cmd_thumbs, "vectors": cmd_vectors,
+            "different": cmd_different, "merge": cmd_merge, "import": cmd_import, "dupes": cmd_dupes, "thumbs": cmd_thumbs, "vectors": cmd_vectors, "bucket": cmd_bucket,
             "approvals": cmd_approvals, "approve": cmd_approve, "reject": cmd_reject}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:
         sys.exit(__doc__)
