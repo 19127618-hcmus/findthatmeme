@@ -177,6 +177,25 @@ def delete(filename: str, blob_url: str | None) -> None:
             (config.UPLOAD_DIR / name).unlink(missing_ok=True)
 
 
+def link_preview(filename: str, url: str) -> bytes:
+    """Ảnh JPEG cho thẻ xem trước khi gửi link vào chat, làm từ ảnh tĩnh trên lưới: nhiều app chat không đọc được WebP."""
+    from PIL import Image
+    small = still_name if has_still(filename) else thumb_name
+    if config.CLOUD:
+        r = _http().get(small(url))
+        r.raise_for_status()
+        data = r.content
+    else:
+        data = (config.UPLOAD_DIR / small(filename)).read_bytes()
+    out = io.BytesIO()
+    with Image.open(io.BytesIO(data)) as im:
+        im = im.convert("RGBA")
+        page = Image.new("RGB", im.size, "white")
+        page.paste(im, mask=im)
+        page.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
 def local_path(filename: str, blob_url: str | None) -> Path:
     """Đường dẫn ảnh trên máy; chưa có thì tải từ cloud về (đồng thời là bản backup)."""
     p = config.UPLOAD_DIR / filename

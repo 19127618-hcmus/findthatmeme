@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import html as htmllib
 import json
 import re
 import sqlite3
@@ -15,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, config, db, mp4, ranking, tagger, vectors
+from . import auth, config, db, mp4, ranking, storage, tagger, vectors
 
 MAX_FILES_PER_UPLOAD = 30
 
@@ -683,11 +684,62 @@ def page_csp() -> str:
 PAGE_CSP = page_csp() if config.ON_VERCEL else None
 
 
+def index_headers(cache: str) -> dict:
+    headers = {"Cache-Control": f"public, max-age=0, must-revalidate, {cache}", "Content-Security-Policy": PAGE_CSP or page_csp()}
+    if config.CLOUD:  # bắt tay sẵn với máy chủ ảnh trong lúc chờ danh sách
+        headers["Link"] = f"<{config.SUPABASE_URL}>; rel=preconnect"
+    return headers
+
+
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def index():
     # Trình duyệt luôn hỏi lại để bản deploy mới hiện ngay; CDN của Vercel giữ sẵn (tự xoá khi deploy) nên khỏi đánh thức Python
-    headers = {"Cache-Control": f"public, max-age=0, must-revalidate, {CDN}", "Content-Security-Policy": PAGE_CSP or page_csp()}
-    if config.CLOUD:  # bắt tay sẵn với máy chủ ảnh trong lúc chờ danh sách
-        headers["Link"] = f"<{config.SUPABASE_URL}>; rel=preconnect"
     version, html = PAGE or render_index()
-    return Response(html, media_type="text/html", headers=headers | {"ETag": f'"{version}"'})
+    return Response(html, media_type="text/html", headers=index_headers(CDN) | {"ETag": f'"{version}"'})
+
+
+# ---------- Link riêng của từng meme (nút Copy link) ----------
+
+SITE = "https://findthatmeme.vercel.app"  # app chat cần URL đầy đủ; đổi tên miền thì sửa cả trong static/index.html
+LINK_CACHE = "s-maxage=300"  # ngắn, để ảnh vừa xoá hay sửa nhãn không còn hiện ở thẻ xem trước
+
+
+# Phải đứng trước /m/{meme_id}, không thì "12.jpg" bị coi là số sai
+@app.api_route("/m/{meme_id}.jpg", methods=["GET", "HEAD"], include_in_schema=False)
+def meme_preview(meme_id: UrlId):
+    m = load_meme(meme_id, None)
+    try:
+        data = storage.link_preview(m["filename"], m["url"])
+    except Exception as e:  # thiếu ảnh thu nhỏ, kho ảnh lỗi
+        print(f"Không tạo được ảnh xem trước #{meme_id}: {e}")
+        return FileResponse(config.ROOT / "static" / "og.jpg", media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300, s-maxage=86400"})
+
+
+@app.api_route("/m/{meme_id}", methods=["GET", "HEAD"], include_in_schema=False)
+def meme_page(meme_id: UrlId):
+    """Trang chủ với thẻ xem trước của một meme; web đọc địa chỉ rồi tự mở chi tiết. CDN giữ chung cho mọi người nên KHÔNG được đọc cookie."""
+    html = (PAGE or render_index())[1]
+    try:
+        m = load_meme(meme_id, None)
+    except HTTPException:  # đã xoá hoặc chưa công khai: trang chủ thường, không lộ gì; admin vẫn mở được vì web tự hỏi API
+        return Response(html, 404, media_type="text/html", headers=index_headers("no-store"))
+    link, title = f"{SITE}/m/{meme_id}", m["title"] or "FindThatMeme"
+    tags = {"og:type": "video.other" if m["duration"] else "website", "og:url": link, "og:title": title,
+            "og:description": m["description"] or "", "og:image": f"{link}.jpg", "og:image:alt": title}
+    extra = {}
+    if m["width"] and m["height"]:
+        tags |= {"og:image:width": m["width"], "og:image:height": m["height"]}
+    if m["duration"]:
+        file = m["url"] if m["url"].startswith("http") else SITE + m["url"]
+        extra = {"og:video": file, "og:video:secure_url": file, "og:video:type": "video/mp4"}
+        if m["width"] and m["height"]:
+            extra |= {"og:video:width": m["width"], "og:video:height": m["height"]}
+    esc = lambda v: htmllib.escape(str(v))
+    head, end, body = html.partition("</head>")
+    for name, value in tags.items():
+        head = re.sub(rf'(<meta property="{name}" content=")[^"]*', lambda x: x[1] + esc(value), head, count=1)
+    head = re.sub(r"<title>.*?</title>", lambda x: f"<title>{esc(title)} – FindThatMeme</title>", head, count=1)
+    head = re.sub(r'(<link rel="canonical" href=")[^"]*', lambda x: x[1] + link, head, count=1)
+    head += "".join(f'<meta property="{k}" content="{esc(v)}">\n' for k, v in extra.items())
+    return Response(head + end + body, media_type="text/html", headers=index_headers(LINK_CACHE))

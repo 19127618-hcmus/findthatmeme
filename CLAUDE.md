@@ -196,6 +196,9 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Trang chủ và logo được CDN của Vercel giữ sẵn, tự làm mới khi deploy. Không đặt cache kiểu đó cho `/api/*` (kết quả tuỳ người xem).
 - Mở trang: web hiện tạm `/first.json` (trang đầu công khai, CDN giữ sẵn) vì máy chủ Vercel ngủ dậy mất tới 5 giây, rồi `/api/memes` trả về thì khớp lại lưới.
   `/first.json` không được đọc cookie hay chứa gì ngoài ảnh công khai. Lúc mở trang chỉ tải `FIRST` ảnh đầu, ảnh khác giữ chỗ và tải sau (`release` trong `static/index.html`).
+- Nút chính của video và GIF (`FILE_KINDS` trong `static/index.html`): điện thoại là "Chia sẻ" file gốc (tải sẵn khi mở chi tiết), máy tính là "Copy link".
+  Link là `/m/<id>` (`meme_page` trong `app/main.py`): trang chủ kèm thẻ xem trước của meme, ảnh thẻ ở `/m/<id>.jpg`. CDN giữ chung nên hai đường này
+  không được đọc cookie, chỉ hiện ảnh công khai. Đổi tên miền thì sửa `SITE` và các thẻ `og:`/`canonical` trong `static/index.html`.
 - Mở từ icon màn hình chính thì có service worker `static/sw.js` giữ `/` và `/first.json` trên máy: bản deploy mới hiện từ lần mở thứ hai.
   Không cho nó lưu `/api/*`. Muốn bỏ thì phải deploy một `sw.js` tự gỡ đăng ký, xoá file thôi thì máy người dùng vẫn chạy bản cũ.
 - Mở từ icon mà đang chạy bản cũ thì hiện nút "Cập nhật" (`checkVersion`): so `data-version` của trang với `/version` (mã băm của `static/index.html`, `render_index` trong `app/main.py`)

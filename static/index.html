@@ -221,6 +221,7 @@
   .tag { padding:4px 11px; border-radius:999px; background:var(--pill); font-size:13px; text-align:left; transition:background .15s, color .15s; } .tag:hover { background:var(--on); color:var(--on-ink); }
   .ocr { white-space:pre-wrap; overflow-wrap:anywhere; padding:10px 12px; border-radius:12px; background:var(--tile); font-size:13px; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
+  .sharehint { margin:8px 0 0; }
   .inp { width:100%; height:44px; padding:0 14px; margin-bottom:10px; border-radius:12px; border:1px solid var(--line); background:var(--tile); font-size:16px; } .inp::placeholder { color:var(--ink-3); opacity:1; }
   .field { display:block; font-size:13px; font-weight:500; } .field .inp { margin-top:5px; font-weight:400; }
   textarea.inp { height:auto; padding:10px 14px; line-height:1.5; resize:vertical; field-sizing:content; max-height:40dvh; }
@@ -321,6 +322,7 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 20h16"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="17.5" cy="5.500" r="2.5"/><circle cx="17.5" cy="18.500" r="2.5"/><path d="m8.300 10.800 7-4M8.300 13.200l7 4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1-1"/></symbol>
   <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S4 15.200 4 9.500A4.400 4.400 0 0 1 12 7a4.400 4.400 0 0 1 8 2.500C20 15.200 12 20 12 20z"/></symbol>
   <symbol id="i-trend" viewBox="0 0 24 24"><path d="m4 16 5.500-5.500 4 4L20 8M15 8h5v5"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
@@ -982,7 +984,7 @@ function card(m, first) {
   return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : isStill(m) ? `<span class="badge len">${ic("play")}GIF</span>` : ""}
     <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(gridSrc(m))}" ${m.duration ? "" : `data-full="${isStill(m) ? esc(m.thumb) + " " : ""}${esc(m.url)}"`}${dims} alt=""></button>
     ${saveBtn(m, "savebtn")}
-    <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind ? "down" : "copy")}</button></div>`;
+    <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind?.how ?? "copy")}</button></div>`;
 }
 
 $("#grid").onclick = async e => {
@@ -1040,21 +1042,32 @@ function tilt() {
 const corsUrl = url => url.startsWith("http") ? url + "?cors=1" : url;
 const downloadUrl = url => url.startsWith("http") ? url + "?download=" : url;
 
-// Trình duyệt không cho ghi GIF động hay video vào clipboard, nên hai loại này không có nút Copy:
-// điện thoại mở bảng chia sẻ của máy với file gốc, máy tính thì tải file về để kéo vào chat
+// Trình duyệt không cho ghi GIF động hay video vào clipboard, nên hai loại này không copy file được.
+// Điện thoại mở bảng chia sẻ của máy với file gốc; máy tính thì copy link; điện thoại không chia sẻ được file thì tải về
 const FILE_KINDS = Object.fromEntries([["gif", "GIF", "image/gif"], ["mp4", "video", "video/mp4"]].map(([ext, name, type]) => {
-  let share = false;
-  try { share = matchMedia("(pointer:coarse)").matches && navigator.canShare({ files: [new File([""], "a." + ext, { type })] }); } catch {}
-  return [ext, { name, type, share, label: share ? ic("share") + "Chia sẻ" : ic("down") + "Tải " + name,
-    title: share ? `Gửi ${name} qua Messenger, Zalo…` : `Tải ${name} rồi kéo vào khung chat` }];
+  const touch = matchMedia("(pointer:coarse)").matches;
+  let how = touch ? "down" : "link";
+  try { if (touch && navigator.canShare({ files: [new File([""], "a." + ext, { type })] })) how = "share"; } catch {}
+  const [label, title] = { share: ["Chia sẻ", `Gửi ${name} qua Messenger, Zalo…`], link: ["Copy link", `Copy link ${name} để dán vào chat`],
+    down: ["Tải " + name, `Tải ${name} rồi kéo vào khung chat`] }[how];
+  return [ext, { name, type, how, share: how === "share", label: ic(how) + label, title }];
 }));
 const fileKind = url => FILE_KINDS[/\.(gif|mp4)$/i.exec(url)?.[1].toLowerCase()];  // undefined: ảnh tĩnh
 async function sendImage(url, btn, id) {
   const k = fileKind(url);
-  if (await (!k ? copyImage(url, btn) : k.share ? shareFile(url, btn, k) : downloadFile(url, btn, k))) countUse(id);
+  if (await (!k ? copyImage(url, btn, id) : k.share ? shareFile(url, btn, k) : k.how === "link" ? copyLink(id, btn, k) : downloadFile(url, btn, k))) countUse(id);
 }
 // Đếm lượt dùng để ảnh hay dùng lên đầu trang ở lần tải sau; lỗi thì thôi, không làm phiền người dùng
 const countUse = id => { fetch(`/api/memes/${id}/use`, { method: "POST", keepalive: true }).catch(() => {}); };
+
+// Link tên miền của web, dán vào chat có thẻ xem trước (meme_page trong app/main.py)
+const memeLink = id => `${location.origin}/m/${id}`;
+async function copyLink(id, btn, kind) {
+  try { await navigator.clipboard.writeText(memeLink(id)); }
+  catch (err) { toast("Không copy được link: " + err.message); flash(btn, false, "Lỗi"); return false; }
+  toast(`Đã copy link ${kind.name}, dán (Ctrl/Cmd+V) vào chat được rồi`); flash(btn, true, "Đã copy");
+  return true;
+}
 
 function downloadFile(url, btn, kind) {
   flyIcon(btn, 0, 12);
@@ -1065,20 +1078,37 @@ function downloadFile(url, btn, kind) {
   return true;
 }
 
-let fileReady = null;  // file tải xong gần nhất, để bấm lại là chia sẻ được ngay
+// File chia sẻ gần nhất: tải sẵn từ lúc mở chi tiết, vì tải sau khi bấm mà lâu quá thì trình duyệt chặn bảng chia sẻ
+let shareReady = null;  // { url, file (khi đã tải xong), promise, stop }
+function loadFile(url, kind) {
+  if (shareReady?.url === url) return shareReady.promise;
+  dropLoading();
+  const ctl = new AbortController(), r = shareReady = { url, file: null, stop: () => ctl.abort() };
+  r.promise = (async () => {
+    const res = await fetch(corsUrl(url), { signal: ctl.signal });
+    if (!res.ok) throw new Error("không tải được file");
+    return r.file = new File([await res.blob()], url.split("/").pop(), { type: kind.type });
+  })();
+  r.promise.catch(() => { if (shareReady === r) shareReady = null; });  // lỗi thì lần bấm sau tải lại
+  return r.promise;
+}
+// Đóng chi tiết khi file chưa tải xong thì dừng, khỏi tốn dữ liệu di động
+function dropLoading() { if (shareReady && !shareReady.file) { shareReady.stop(); shareReady = null; } }
+const SHARE_HINT = /iPhone|iPad|Macintosh/.test(navigator.userAgent)  // iPad tự nhận là Macintosh
+  ? "Bấm Chia sẻ rồi chọn Sao chép để dán vào chat."
+  : "Bấm Chia sẻ rồi chọn app chat, hoặc chọn Sao chép (nếu máy có) để dán.";
 async function shareFile(url, btn, kind) {
   if (btn.disabled) return;
   clearTimeout(btn._h); btn._html = kind.label; btn.classList.remove("done", "fail");
   let sent = false;
   try {
-    if (fileReady?.url !== url) {
+    let file = shareReady?.url === url ? shareReady.file : null;
+    if (!file) {
       btn.disabled = true; btn.innerHTML = ic("share") + "Đang tải…"; btn.classList.add("busy");
-      const res = await fetch(corsUrl(url));
-      if (!res.ok) throw new Error("không tải được file");
-      fileReady = { url, file: new File([await res.blob()], url.split("/").pop(), { type: kind.type }) };
+      file = await loadFile(url, kind);
     }
     btn.classList.remove("busy"); btn.innerHTML = kind.label; flyIcon(btn, 12, -12);
-    await navigator.share({ files: [fileReady.file] });
+    await navigator.share({ files: [file] });
     sent = true;
   } catch (err) {
     // NotAllowedError: tải lâu quá nên trình duyệt không còn coi là thao tác bấm của người dùng
@@ -1092,7 +1122,7 @@ async function shareFile(url, btn, kind) {
 }
 
 // Copy ảnh vào clipboard dạng PNG (định dạng duy nhất mọi trình duyệt hỗ trợ) để dán thẳng vào chat
-async function copyImage(url, btn) {
+async function copyImage(url, btn, id) {
   btn?.classList.add("busy");
   const toPng = async () => {
     const img = new Image();
@@ -1117,7 +1147,7 @@ async function copyImage(url, btn) {
     return done("Đã copy ảnh, dán (Ctrl/Cmd+V) vào chat được rồi", true);
   } catch (err) {
     try {
-      await navigator.clipboard.writeText(new URL(url, location.href).href);
+      await navigator.clipboard.writeText(memeLink(id));
       return done("Trình duyệt không cho copy ảnh, đã copy link ảnh thay thế", true);
     } catch { return done("Không copy được: " + err.message, false); }
   }
@@ -1133,7 +1163,7 @@ async function openDetail(id) {
   const res = await fetch(`/api/memes/${id}`);
   if (!res.ok) { toast("Không xem được ảnh này (có thể đang chờ duyệt)"); return; }
   const m = await res.json();
-  const d = $("#dlg"), admin = isAdmin(), ownPending = me && !m.approved && m.uploaded_by === me.id;
+  const kind = fileKind(m.url), d = $("#dlg"), admin = isAdmin(), ownPending = me && !m.approved && m.uploaded_by === me.id;
   const statusLine = !m.approved
     ? `<span class="warn">Chờ admin duyệt${m.uploader ? ` · đăng bởi ${esc(m.uploader)}` : ""}</span>`
     : !admin ? "" : m.status !== "done" ? "Chưa phân tích, khách chưa thấy ảnh này"
@@ -1152,9 +1182,10 @@ async function openDetail(id) {
         <button class="btn round" id="close" aria-label="Đóng">${ic("x")}</button></div>
       <div class="about"><div class="status">${statusLine}${admin && m.nsfw ? ` · <b class="danger">NSFW</b>` : ""}</div>
       <div class="desc">${esc(m.description || m.error || "")}</div>
-      <div class="actions"><button class="btn primary" id="copyImg">${fileKind(m.url)?.label ?? ic("copy") + "Copy ảnh"}</button>
-        ${fileKind(m.url) && !fileKind(m.url).share ? "" : `<a class="btn" id="downImg" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}
-        ${saveBtn(m, "btn", `<span>${m.saved ? "Đã lưu" : "Lưu"}</span>`)}</div></div>
+      <div class="actions"><button class="btn primary" id="copyImg">${kind?.label ?? ic("copy") + "Copy ảnh"}</button>
+        ${kind?.how === "down" ? "" : `<a class="btn" id="downImg" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}
+        ${saveBtn(m, "btn", `<span>${m.saved ? "Đã lưu" : "Lưu"}</span>`)}</div>
+        ${kind?.share ? `<p class="muted sharehint">${SHARE_HINT}</p>` : ""}</div>
       <div class="more">
       ${sec("Type", m.type.length ? tagList(m.type.slice(0, 1)) : "")}
       ${sec("Phân loại", m.category ? tagList([m.category]) : "")}
@@ -1182,6 +1213,7 @@ async function openDetail(id) {
   d.querySelectorAll(".tag").forEach(t => t.onclick = () => { d.close(); setQuery(t.dataset.q); });
   $("#close").onclick = closeDialog;
   $("#copyImg").onclick = e => sendImage(m.url, e.currentTarget, id);
+  if (kind?.share && !navigator.connection?.saveData) loadFile(m.url, kind).catch(() => {});
   $("#downImg")?.addEventListener("click", () => countUse(id));
   d.querySelector("[data-save]").onclick = e => toggleSave(e.currentTarget);
   const refresh = () => { load(); loadCats(); };
@@ -1248,6 +1280,8 @@ $("#dlg").addEventListener("close", e => {
   e.target.innerHTML = "";
 });
 $("#dlg").addEventListener("click", e => { if (e.target.id === "dlg" && !$("#labelForm, #dlg .keep")) closeDialog(); });  // đang sửa nhãn, tạo tài khoản thì bấm nhầm ra ngoài không mất chữ
+$("#dlg").addEventListener("close", dropLoading);
+$("#dlg").addEventListener("close", e => { if (!e.target.open && location.pathname !== "/") { history.replaceState(null, "", "/"); document.title = "FindThatMeme – tìm meme theo ý nghĩa"; } });
 $("#dlg").addEventListener("cancel", e => { if (e.target.id === "dlg" && e.target.querySelector(".shot")) { e.preventDefault(); closeDialog(); } });  // phím Esc
 
 let maxBytes = 20 * 1048576, categories = [], allowRegister = true;
@@ -1423,6 +1457,12 @@ setInterval(() => { if (!document.hidden && document.activeElement !== $("#q")) 
 // Tải song song; chỗ nào cần biết vai trò người xem thì chờ ready
 const ready = loadMe().catch(() => {});
 loadCats(); load(); loadFirst().catch(() => {});
+// Mở từ link của một meme (/m/123): hiện luôn chi tiết. Chưa bấm gì thì trình duyệt chặn video có tiếng, nên phát tắt tiếng
+const linked = /^\/m\/(\d+)$/.exec(location.pathname);
+if (linked) ready.then(() => openDetail(+linked[1])).then(() => {
+  const v = $("#dlg .shot video");
+  v?.play().catch(e => { if (e.name === "NotAllowedError") { v.muted = true; v.play().catch(() => {}); } });
+}).catch(() => {});
 // Bàn phím điện thoại che một phần trang mà không báo cho CSS: đo lại để hộp thoại nhỏ luôn nằm giữa phần còn thấy được
 const fitKeyboard = () => {
   const v = visualViewport, css = document.documentElement.style;
