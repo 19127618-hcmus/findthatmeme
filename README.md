@@ -39,4 +39,4 @@ Mỗi ảnh có SHA-256 và hai perceptual hash, nên ảnh bị nén lại, đ�
 Cặp nghi trùng được ghi vào sổ; admin xem ở tab "🔁 Nghi trùng" để giữ một ảnh hoặc đánh dấu là khác nhau.
 
 ## Chạy web ở máy local
-`./run.sh` → http://localhost:8000. Không có `SUPABASE_DB_URL` trong `.env` thì dùng `data/` (SQLite) như cũ.
+`./run.sh` → http://127.0.0.1:8000. Không có `SUPABASE_DB_URL` trong `.env` thì dùng `data/` (SQLite) như cũ.

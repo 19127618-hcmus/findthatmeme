@@ -1,23 +1,75 @@
+import base64
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 from contextlib import nullcontext
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Path as UrlPath
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import auth, config, db, ranking, tagger, vectors
 
 MAX_FILES_PER_UPLOAD = 30
 
-app = FastAPI(title="FindThatMeme")
+app = FastAPI(title="FindThatMeme", docs_url=None, redoc_url=None, openapi_url=None)  # không công khai bản đồ API
 conn = db.connect()
 # SQLite: một connection dùng chung giữa các thread nên phải khoá. Supabase: dùng pool, mỗi câu lệnh một kết nối riêng.
 lock = nullcontext() if config.CLOUD else threading.Lock()
+
+
+# Số lớn hơn thì DB báo lỗi 500
+Id = Annotated[int, Field(ge=1, le=2**53)]
+UrlId = Annotated[int, UrlPath(ge=1, le=2**53)]
+
+# ---------- Header bảo mật ----------
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    # Trang chủ có CSP riêng (page_csp). Còn lại là JSON, ảnh, font: không được chạy gì cả
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+}
+
+
+@app.middleware("http")
+async def security(request: Request, call_next):
+    # Trang khác không được gửi lệnh thay người dùng (CSRF), thêm một lớp ngoài cookie SameSite
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+        response = JSONResponse({"detail": "Yêu cầu từ trang khác bị chặn"}, 403)
+    else:
+        response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "private, no-cache")
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+def bad_request(request: Request, error: RequestValidationError):
+    """Mặc định FastAPI chép lại nguyên dữ liệu người gửi vào câu trả lời: lộ mật khẩu vừa gõ, và lỗi 500 nếu có ký tự hỏng."""
+    return JSONResponse({"detail": "Dữ liệu gửi lên không hợp lệ"}, 422)
+
+
+def client_ip(request: Request) -> str:
+    # Vercel tự ghi đè x-forwarded-for bằng IP thật nên tin được; chạy local thì không dùng header này
+    return auth.ip_key(request.headers.get("x-forwarded-for") if config.ON_VERCEL else request.client and request.client.host)
+
+
+def limit(what: str, who, message: str = "Bạn thao tác quá nhiều, thử lại sau ít phút") -> None:
+    if not auth.allow(conn, what, who):
+        raise HTTPException(429, message)
 
 
 # ---------- Phân quyền ----------
@@ -57,14 +109,22 @@ def load_meme(meme_id: int, user: dict | None) -> dict:
                            f"WHERE m.id = ? AND {clause}", [meme_id] + params).fetchone()
     if not row:
         raise HTTPException(404, "Không tìm thấy meme")
-    return db.row_to_dict(row)
+    m = db.row_to_dict(row)
+    if not (user and (user["role"] == "admin" or m["uploaded_by"] == user["id"])):  # ai đăng, tên file gốc là chuyện riêng
+        for k in ("uploaded_by", "uploader", "original_name", "error"):
+            m.pop(k, None)
+    return m
 
 
 # ---------- Tài khoản ----------
 
+# Chặn chuỗi dài hàng MB trước khi băm hay ghi DB; độ dài hợp lệ thì auth.validate báo bằng tiếng Việt
+Text = Annotated[str, Field(max_length=1000)]
+
+
 class Credentials(BaseModel):
-    username: str
-    password: str
+    username: Text
+    password: Text
 
 
 def _set_cookie(request: Request, response: Response, token: str) -> None:
@@ -72,42 +132,56 @@ def _set_cookie(request: Request, response: Response, token: str) -> None:
                         samesite="lax", secure=config.ON_VERCEL or request.url.scheme == "https")
 
 
+TAKEN = "Tên đăng nhập đã có người dùng"
+
+
+def _check_free(username: str) -> None:
+    if conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (username,)).fetchone():
+        raise HTTPException(409, TAKEN)
+
+
 def _create_user(body: Credentials) -> int:
     err = auth.validate(body.username, body.password)
     if err:
         raise HTTPException(400, err)
-    taken = HTTPException(409, "Tên đăng nhập đã có người dùng")
-    if conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (body.username,)).fetchone():
-        raise taken
+    _check_free(body.username)
     try:
         return auth.create_user(conn, body.username, body.password)
     except sqlite3.IntegrityError:  # hai người cùng đăng ký một tên vào cùng lúc
-        raise taken
+        raise HTTPException(409, TAKEN)
 
 
 @app.post("/api/auth/register")
 def register(body: Credentials, request: Request, response: Response):
     if not config.ALLOW_REGISTER:
         raise HTTPException(403, "Đang tạm đóng đăng ký")
+    ip, message = client_ip(request), "Tạo quá nhiều tài khoản, thử lại sau một giờ"
     with lock:
+        limit("register-try", ip, message)
+        err = auth.validate(body.username, body.password)
+        if err:
+            raise HTTPException(400, err)
+        _check_free(body.username)
+        limit("register", ip, message)
         uid = _create_user(body)
         _set_cookie(request, response, auth.create_session(conn, uid))
     return {"id": uid, "username": body.username, "role": "user"}
 
 
+TOO_MANY = "Sai quá nhiều lần, thử lại sau 15 phút"
+
+
 @app.post("/api/auth/login")
 def login(body: Credentials, request: Request, response: Response):
-    # Vercel tự ghi đè x-forwarded-for bằng IP thật nên tin được; chạy local thì không dùng header này
-    ip = request.headers.get("x-forwarded-for") if config.ON_VERCEL else request.client and request.client.host
-    key = f"{ip or '?'}:{body.username.lower()}"
+    ip = client_ip(request)
+    who = f"{ip}:{body.username.lower()[:64]}"
     with lock:
-        if auth.login_blocked(conn, key):
-            raise HTTPException(429, "Sai quá nhiều lần, thử lại sau 15 phút")
-        row = conn.execute("SELECT * FROM users WHERE lower(username) = lower(?)", (body.username,)).fetchone()
-        if not row or not auth.verify_password(body.password, row["password_hash"]):
-            auth.login_failed(conn, key)
+        limit("login-ip", ip, TOO_MANY)
+        limit("login", who, TOO_MANY)
+        row = auth.check_login(conn, body.username, body.password)
+        if not row:
             raise HTTPException(401, "Sai tên đăng nhập hoặc mật khẩu")
-        auth.login_ok(conn, key)
+        auth.reset_limit(conn, "login", who)
         _set_cookie(request, response, auth.create_session(conn, row["id"]))
     return {"id": row["id"], "username": row["username"], "role": row["role"]}
 
@@ -123,8 +197,8 @@ def logout(request: Request, response: Response):
 
 
 class PasswordChange(BaseModel):
-    old_password: str
-    new_password: str
+    old_password: Text
+    new_password: Text
 
 
 @app.post("/api/auth/password")
@@ -134,15 +208,12 @@ def change_password(body: PasswordChange, request: Request, user=Depends(require
         raise HTTPException(400, err)
     if body.new_password == body.old_password:
         raise HTTPException(400, "Mật khẩu mới phải khác mật khẩu hiện tại")
-    key = f"password:{user['id']}"
     with lock:
-        if auth.login_blocked(conn, key):
-            raise HTTPException(429, "Sai quá nhiều lần, thử lại sau 15 phút")
+        limit("password", user["id"], TOO_MANY)
         row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
         if not row or not auth.verify_password(body.old_password, row["password_hash"]):
-            auth.login_failed(conn, key)
             raise HTTPException(400, "Mật khẩu hiện tại không đúng")  # không dùng 401: phiên vẫn còn hiệu lực
-        auth.login_ok(conn, key)
+        auth.reset_limit(conn, "password", user["id"])
         auth.change_password(conn, user["id"], body.new_password, request.cookies[auth.COOKIE])
     return {"ok": True}
 
@@ -155,10 +226,10 @@ def me(user=Depends(current_user)):
 # ---------- Quản lý người dùng (admin) ----------
 
 class PasswordIn(BaseModel):
-    password: str
+    password: Text
 
 
-def member(user_id: int, user=Depends(require_admin)) -> int:
+def member(user_id: UrlId, user=Depends(require_admin)) -> int:
     """Web chỉ quản lý tài khoản thành viên. Tạo, cấp quyền hay đụng tới admin phải làm từ terminal (tools/users.py)."""
     with lock:
         row = conn.execute("SELECT role FROM users WHERE id=?", (user_id,)).fetchone()
@@ -215,14 +286,21 @@ def upload(files: list[UploadFile], force: bool = Form(False), user=Depends(requ
     if len(files) > MAX_FILES_PER_UPLOAD:
         raise HTTPException(400, f"Tối đa {MAX_FILES_PER_UPLOAD} ảnh mỗi lần")
     approved = 1 if user["role"] == "admin" else 0
+    if not approved:
+        with lock:
+            pending = conn.execute("SELECT COUNT(*) n FROM memes WHERE uploaded_by=? AND approved=0", (user["id"],)).fetchone()["n"]
+        if pending + len(files) > auth.MAX_PENDING:
+            raise HTTPException(429, f"Bạn đang có {pending} ảnh chờ duyệt, chờ admin duyệt bớt rồi đăng tiếp")
     return [_upload_one(f, force, approved, user) for f in files]
 
 
-def _brief(meme_id: int) -> dict:
-    """Thông tin tối thiểu về ảnh trùng (có thể là ảnh chưa duyệt của người khác)."""
+def _brief(meme_id: int, user: dict) -> dict:
+    """Thông tin tối thiểu về ảnh trùng. Ảnh người này chưa được xem (chờ duyệt, của người khác) thì không kèm URL."""
     r = db.row_to_dict(conn.execute("SELECT * FROM memes WHERE id=?", (meme_id,)).fetchone())
-    return {"id": r["id"], "url": r["url"], "approved": r["approved"],
-            "title": r["title"] if r["approved"] else "(ảnh đang chờ duyệt)"}
+    public = r["approved"] and r["status"] == "done"
+    seen = public or user["role"] == "admin" or r["uploaded_by"] == user["id"]
+    return {"id": r["id"], "url": r["url"] if seen else None, "approved": r["approved"],
+            "title": r["title"] if public else "(ảnh đang chờ duyệt)"}
 
 
 def _upload_one(f: UploadFile, force: bool, approved: int, user: dict) -> dict:
@@ -235,21 +313,24 @@ def _upload_one(f: UploadFile, force: bool, approved: int, user: dict) -> dict:
     data = f.file.read(config.MAX_BYTES + 1)
     if len(data) > config.MAX_BYTES:
         return {"name": f.filename, "error": f"File quá lớn (>{config.MAX_BYTES // 1024 // 1024}MB)"}
+    name = re.sub(r"[\x00-\x1f\x7f]", "", f.filename)[-200:]
     with lock:
+        if user["role"] != "admin" and not auth.allow(conn, "upload", user["id"]):
+            return {"name": f.filename, "error": "Bạn đăng quá nhiều ảnh, thử lại sau một giờ"}
         try:
             dup = db.find_duplicates(conn, data)
         except (OSError, ValueError, SyntaxError, DecompressionBombError):  # Pillow không đọc được ảnh
             return {"name": f.filename, "error": "File ảnh bị hỏng hoặc không đọc được"}
         if not dup["exact"] and dup["similar"] and not force:
             return {"name": f.filename, "duplicate": "similar", "matches": [
-                {"distance": d, "level": imghash.level(d), "meme": _brief(i)} for i, d in dup["similar"]]}
+                {"distance": d, "level": imghash.level(d), "meme": _brief(i, user)} for i, d in dup["similar"]]}
         if not dup["exact"]:
             try:
-                meme_id = db.add_meme(conn, data, ext, dup, f.filename, approved, user["id"])
+                meme_id = db.add_meme(conn, dup, name, approved, user["id"])
             except sqlite3.IntegrityError:  # hai người đăng cùng một ảnh cùng lúc
                 dup["exact"] = conn.execute("SELECT id FROM memes WHERE sha256=?", (dup["sha256"],)).fetchone()["id"]
         if dup["exact"]:
-            return {"name": f.filename, "duplicate": "exact", "matches": [{"distance": 0, "meme": _brief(dup["exact"])}]}
+            return {"name": f.filename, "duplicate": "exact", "matches": [{"distance": 0, "meme": _brief(dup["exact"], user)}]}
     return {"name": f.filename, "meme": load_meme(meme_id, user)}
 
 
@@ -262,13 +343,20 @@ ADMIN_FILTERS = {
 }
 
 
+FIRST_PAGE = 60  # bằng PAGE trong static/index.html
+MAX_QUERY = 200  # ký tự; câu dài hơn chỉ tốn CPU, model cũng chỉ đọc 64 token
+
+
 @app.get("/api/memes")
-def search(response: Response, q: str = "", category: str = "", review: str = "", mine: str = "", full: str = "",
+def search(request: Request, response: Response, q: str = "", category: str = "", review: str = "", mine: str = "", full: str = "",
            limit: int = 60, offset: int = 0, user=Depends(current_user)):
     """Trả về danh sách rút gọn (db.card). Có q: tìm hybrid, lấy ảnh khớp chữ lẫn ảnh gần nghĩa
     (app/vectors.py) rồi xếp theo điểm chung của app/ranking.py; ảnh gần nghĩa kèm "near" = các tag gần nghĩa.
     Câu tìm chưa có vector: trả ngay kết quả khớp chữ kèm header X-Partial, web gọi lại với full=1 để chạy model."""
-    limit, offset = max(1, min(limit, 200)), max(0, offset)
+    limit, offset = max(1, min(limit, 200)), max(0, min(offset, 100_000))
+    q = q[:MAX_QUERY]
+    if category and category not in tagger.CATEGORIES:
+        return []
     clause, params = visible_sql(user)
     where = [clause]
     if category:
@@ -282,16 +370,29 @@ def search(response: Response, q: str = "", category: str = "", review: str = ""
     found = db.search_sql(conn, q)
     if found:
         with lock:
-            rows, partial = vectors.candidates(conn, db.SEARCH_COLUMNS, " AND ".join(where), params, *found, q, full == "1")
-        if partial:
+            rows, partial = vectors.candidates(conn, db.SEARCH_COLUMNS, " AND ".join(where), params, *found, q,
+                                               lambda: full == "1" and auth.allow(conn, "model", client_ip(request)))
+        if partial and full != "1":
             response.headers["X-Partial"] = "1"
         ranked = ranking.search(q, [db.row_to_dict(r) for r in rows])
         return [db.card(m) for m in ranked[offset:offset + limit]]
     # Không có câu tìm: ảnh đã có tag lên trước, ảnh chưa có tag xuống cuối; trong mỗi nhóm mới nhất trước
+    return latest(" AND ".join(where), params, limit, offset)
+
+
+def latest(where: str, params: list, limit: int, offset: int = 0) -> list[dict]:
     with lock:
-        rows = conn.execute(f"SELECT {db.CARD_COLUMNS} FROM memes m WHERE {' AND '.join(where)} "
+        rows = conn.execute(f"SELECT {db.CARD_COLUMNS} FROM memes m WHERE {where} "
                             "ORDER BY (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?", params + [limit, offset]).fetchall()
     return [db.card(db.row_to_dict(r)) for r in rows]
+
+
+@app.get("/first.json", include_in_schema=False)
+def first_page():
+    """Trang đầu của khách, để CDN giữ sẵn: máy chủ Vercel ngủ lâu thì lượt gọi API đầu mất vài giây, web hiện tạm bản này trước.
+    Luôn chỉ có ảnh công khai, KHÔNG được đọc cookie hay phụ thuộc người xem. Bản cũ hơn 1 phút vẫn trả ngay, CDN tự làm mới phía sau."""
+    body = {"memes": latest(*visible_sql(None), FIRST_PAGE), "categories": categories(None)}
+    return JSONResponse(body, headers={"Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=604800"})
 
 
 @app.get("/api/review-counts")
@@ -313,7 +414,7 @@ def review_counts(user=Depends(current_user)):
 
 
 @app.get("/api/memes/{meme_id}")
-def get_meme(meme_id: int, user=Depends(current_user)):
+def get_meme(meme_id: UrlId, user=Depends(current_user)):
     return load_meme(meme_id, user)
 
 
@@ -333,7 +434,7 @@ class TagsIn(BaseModel):
 
 
 @app.put("/api/memes/{meme_id}/tags")
-def set_tags(meme_id: int, body: TagsIn, user=Depends(require_admin)):
+def set_tags(meme_id: UrlId, body: TagsIn, user=Depends(require_admin)):
     tags = sorted({t.strip().lower() for t in body.user_tags if t.strip()})
     with lock:
         n = conn.execute("UPDATE memes SET user_tags=? WHERE id=?", (json.dumps(tags, ensure_ascii=False), meme_id)).rowcount
@@ -358,7 +459,7 @@ class LabelsIn(BaseModel):
 
 
 @app.put("/api/memes/{meme_id}/labels")
-def set_labels(meme_id: int, body: LabelsIn, user=Depends(require_admin)):
+def set_labels(meme_id: UrlId, body: LabelsIn, user=Depends(require_admin)):
     """Admin sửa tay toàn bộ nhãn. Ảnh chưa phân tích được coi là đã có dữ liệu (Claude sẽ bỏ qua). Tag thủ công lưu riêng ở /tags."""
     if body.category not in tagger.CATEGORIES:
         raise HTTPException(400, "Danh mục không hợp lệ")
@@ -375,7 +476,7 @@ def set_labels(meme_id: int, body: LabelsIn, user=Depends(require_admin)):
 
 
 @app.post("/api/memes/{meme_id}/reanalyze")
-def reanalyze(meme_id: int, user=Depends(require_admin)):
+def reanalyze(meme_id: UrlId, user=Depends(require_admin)):
     """Đưa ảnh về hàng chờ để lần chạy local sau Claude phân tích lại."""
     with lock:
         conn.execute("UPDATE memes SET status='review', verified=0, verified_at=NULL WHERE id=?", (meme_id,))
@@ -384,7 +485,7 @@ def reanalyze(meme_id: int, user=Depends(require_admin)):
 
 
 @app.post("/api/memes/{meme_id}/approve")
-def approve(meme_id: int, user=Depends(require_admin)):
+def approve(meme_id: UrlId, user=Depends(require_admin)):
     with lock:
         conn.execute("UPDATE memes SET approved = 1 WHERE id = ?", (meme_id,))
         conn.commit()
@@ -392,7 +493,7 @@ def approve(meme_id: int, user=Depends(require_admin)):
 
 
 @app.delete("/api/memes/{meme_id}")
-def delete_meme(meme_id: int, user=Depends(require_user)):
+def delete_meme(meme_id: UrlId, user=Depends(require_user)):
     """Admin xoá/từ chối bất kỳ ảnh nào; user chỉ rút lại ảnh chờ duyệt của chính mình."""
     with lock:
         row = conn.execute("SELECT approved, uploaded_by FROM memes WHERE id=?", (meme_id,)).fetchone()
@@ -407,9 +508,9 @@ def delete_meme(meme_id: int, user=Depends(require_user)):
 # ---------- Ảnh trùng ----------
 
 class ResolveIn(BaseModel):
-    a_id: int
-    b_id: int
-    keep_id: int | None = None  # None = hai ảnh khác nhau, giữ cả hai
+    a_id: Id
+    b_id: Id
+    keep_id: Id | None = None  # None = hai ảnh khác nhau, giữ cả hai
 
 
 @app.get("/api/duplicates")
@@ -470,13 +571,36 @@ for _name in FONT_FILES:
     _brand_route(_name, "font/woff2", "max-age=31536000, immutable")
 
 
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    # Service worker theo CSP của chính file này, không theo CSP của trang
+    return FileResponse(config.ROOT / "static" / "sw.js", media_type="text/javascript", headers={
+        "Cache-Control": f"public, max-age=0, must-revalidate, {CDN}", "Content-Security-Policy": "default-src 'none'; connect-src 'self'"})
+
+
 # ETag theo nội dung: ngày sửa file trên Vercel luôn là một hằng số, dùng ETag mặc định thì hai bản cùng cỡ bị coi là một
 INDEX = config.ROOT / "static" / "index.html"
 INDEX_ETAG = f'"{hashlib.sha256(INDEX.read_bytes()).hexdigest()[:32]}"' if config.ON_VERCEL else None
 
 
+def page_csp() -> str:
+    """Chỉ cho chạy đúng các đoạn <script> có trong index.html (nhận diện bằng mã băm): mã lạ bị chèn vào trang sẽ không chạy.
+    Vì vậy index.html không được dùng onclick="..." hay thuộc tính on* nào khác."""
+    scripts = re.findall(r"<script>(.*?)</script>", INDEX.read_text("utf-8"), re.S)
+    hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in scripts)
+    images = config.SUPABASE_URL if config.CLOUD else ""
+    return (f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; font-src 'self'; manifest-src 'self'; "
+            f"img-src 'self' blob: data: {images}; connect-src 'self' {images}; worker-src 'self'; "
+            "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
+PAGE_CSP = page_csp() if config.ON_VERCEL else None
+
+
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def index():
     # Trình duyệt luôn hỏi lại để bản deploy mới hiện ngay; CDN của Vercel giữ sẵn (tự xoá khi deploy) nên khỏi đánh thức Python
-    headers = {"Cache-Control": f"public, max-age=0, must-revalidate, {CDN}"}
+    headers = {"Cache-Control": f"public, max-age=0, must-revalidate, {CDN}", "Content-Security-Policy": PAGE_CSP or page_csp()}
+    if config.CLOUD:  # bắt tay sẵn với máy chủ ảnh trong lúc chờ danh sách
+        headers["Link"] = f"<{config.SUPABASE_URL}>; rel=preconnect"
     return FileResponse(INDEX, headers=headers | ({"ETag": INDEX_ETAG} if INDEX_ETAG else {}))

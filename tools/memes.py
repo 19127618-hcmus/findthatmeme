@@ -102,7 +102,7 @@ def import_file(p: Path, force: bool = False):
             dst = _move(p, "_nghi_trung")
             print(f"NGHI TRÙNG với {others}: cần so sánh {dst}  <->  {view_path(best)}")
         return
-    meme_id = db.add_meme(conn, data, p.suffix, dup, p.name)
+    meme_id = db.add_meme(conn, dup, p.name)
     p.unlink()  # ảnh đã nằm trong kho (và trong data/uploads/)
     row = conn.execute("SELECT filename, blob_url FROM memes WHERE id=?", (meme_id,)).fetchone()
     print(f"NHẬP #{meme_id}: {p.name} -> {view_path(row)}")

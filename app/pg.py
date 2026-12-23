@@ -52,9 +52,13 @@ def translate(sql: str) -> str:
 
 
 def _clean_url(url: str) -> str:
-    """Bỏ tham số "supa"/"pgbouncer" mà Supabase đôi khi gắn vào URL, vì libpq không hiểu."""
+    """Bỏ tham số "supa"/"pgbouncer" mà Supabase đôi khi gắn vào URL, vì libpq không hiểu. Bắt buộc mã hoá đường truyền:
+    mặc định của libpq là "prefer", server không bật TLS thì gửi luôn dữ liệu trần."""
     u = urlsplit(url)
-    return urlunsplit(u._replace(query=urlencode([(k, v) for k, v in parse_qsl(u.query) if k not in ("supa", "pgbouncer")])))
+    query = {k: v for k, v in parse_qsl(u.query) if k not in ("supa", "pgbouncer")}
+    if query.get("sslmode") not in ("verify-ca", "verify-full"):
+        query["sslmode"] = "require"
+    return urlunsplit(u._replace(query=urlencode(query)))
 
 
 CHECK_AFTER = 5     # giây: kết nối vừa dùng xong thì khỏi hỏi thăm lại, đỡ một lượt mạng mỗi câu lệnh

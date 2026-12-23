@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 BUCKET = "memes"
 THUMB_WIDTH = 640           # đủ nét cho một cột của lưới trên màn hình retina
 THUMB_WIDTH_ANIMATED = 480
+MAX_ANIMATED_PIXELS = 1_000_000_000      # tổng điểm ảnh phải giải mã, chống GIF nhỏ mà bung ra rất lớn
 MAX_ANIMATED_BYTES = 200 * 1024 * 1024  # tổng các khung hình đã giải nén; Vercel ít RAM nên ảnh động lớn hơn thì thôi
 
 
@@ -61,7 +62,7 @@ def make_thumb(data: bytes) -> bytes | None:
             im.save(out, "WEBP", quality=75)
             return out.getvalue()
         scale = min(1, THUMB_WIDTH_ANIMATED / im.width)
-        if im.width * im.height * scale * scale * 4 * frames > MAX_ANIMATED_BYTES:
+        if im.width * im.height * scale * scale * 4 * frames > MAX_ANIMATED_BYTES or im.width * im.height * frames > MAX_ANIMATED_PIXELS:
             return None
         images, durations = [], []
         for i in range(frames):

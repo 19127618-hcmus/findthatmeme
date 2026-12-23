@@ -168,13 +168,13 @@ def _store_query(conn, q: str, vec: str) -> None:
         logging.exception("Không lưu được vector câu tìm")
 
 
-def candidates(conn, columns: str, where: str, params: list, match: str, match_params: list, q: str, run_model: bool) -> tuple[list, bool]:
+def candidates(conn, columns: str, where: str, params: list, match: str, match_params: list, q: str, run_model) -> tuple[list, bool]:
     """(ảnh, còn thiếu vector). Ảnh (bảng m, bộ lọc where) khớp chữ hoặc nằm trong NEAREST ảnh gần nghĩa nhất,
-    kèm cột cos = độ gần với câu tìm. Câu tìm chưa có vector thì chỉ chạy model khi run_model; không thì trả ngay ảnh khớp chữ."""
+    kèm cột cos = độ gần với câu tìm. Câu tìm chưa có vector thì chỉ chạy model khi run_model() cho phép; không thì trả ngay ảnh khớp chữ."""
     vec = None
     if len(_normal(q)) >= 2:
         vec = lookup(conn, q)
-        if vec is None and not run_model:
+        if vec is None and not run_model():
             return conn.execute(f"SELECT {columns} FROM memes m WHERE {where} AND {match}", [*params, *match_params]).fetchall(), True
         if vec is None and (vec := query(q)):
             _store_query(conn, q, vec)

@@ -8,6 +8,8 @@
 
 import hashlib
 import hmac
+import ipaddress
+import random
 import re
 import secrets
 import time
@@ -28,14 +30,15 @@ CREATE TABLE IF NOT EXISTS sessions (
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS login_fails (          -- lưu trong DB vì trên Vercel mỗi request có thể vào máy chủ khác nhau
+CREATE TABLE IF NOT EXISTS login_fails (          -- mọi lượt bị giới hạn (đăng nhập, đăng ký, đăng ảnh...), xem allow(); lưu trong DB vì trên Vercel mỗi request có thể vào máy chủ khác nhau
     key TEXT NOT NULL,
     at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS login_fails_key ON login_fails(key, at);
 """
 
-USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.]{3,32}$")
+USERNAME_RE = re.compile(r"[a-zA-Z0-9_.]{3,32}")  # luôn dùng fullmatch: "$" cho lọt ký tự xuống dòng ở cuối
+MAX_PASSWORD = 128
 
 
 def hash_password(password: str) -> str:
@@ -53,14 +56,27 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+def check_login(conn, username: str, password: str):
+    """Dòng users nếu đúng mật khẩu. Tên không tồn tại vẫn băm một lần, để thời gian trả lời không lộ tên nào có thật."""
+    row = conn.execute("SELECT * FROM users WHERE lower(username) = lower(?)", (username,)).fetchone() \
+        if USERNAME_RE.fullmatch(username) else None
+    ok = verify_password(password, row["password_hash"] if row else _NO_USER)
+    return row if row and ok else None
+
+
+_NO_USER = f"scrypt${'00' * 16}${'00' * 64}"
+
+
 def validate(username: str, password: str) -> str | None:
-    if not USERNAME_RE.match(username or ""):
+    if not USERNAME_RE.fullmatch(username or ""):
         return "Tên đăng nhập 3-32 ký tự, chỉ gồm chữ không dấu, số, dấu _ hoặc ."
     return validate_password(password)
 
 
 def validate_password(password: str) -> str | None:
-    return "Mật khẩu tối thiểu 8 ký tự" if len(password or "") < 8 else None
+    if len(password or "") < 8:
+        return "Mật khẩu tối thiểu 8 ký tự"
+    return f"Mật khẩu tối đa {MAX_PASSWORD} ký tự" if len(password) > MAX_PASSWORD else None
 
 
 def create_user(conn, username: str, password: str, role: str = "user") -> int:
@@ -118,22 +134,43 @@ def user_from_token(conn, token: str | None) -> dict | None:
     return dict(row) if row else None
 
 
-# Chống dò mật khẩu: tối đa 10 lần sai / 15 phút cho mỗi IP + username
-MAX_FAILS, FAIL_WINDOW = 10, 900
+# ---------- Giới hạn số lượt ----------
+
+HOUR = 3600
+# việc: (số lượt, trong bao nhiêu giây)
+LIMITS = {
+    "login": (10, 900),             # mỗi IP + tên đăng nhập, đăng nhập đúng thì tính lại từ đầu
+    "login-ip": (100, 900),         # mỗi IP, chống thử một mật khẩu trên nhiều tên
+    "password": (10, 900),          # đổi mật khẩu, mỗi tài khoản
+    "register-try": (30, HOUR),     # mỗi IP, tính cả lần lỗi: chống dò xem tên nào đã có
+    "register": (5, HOUR),          # mỗi IP, tài khoản tạo thành công
+    "upload": (60, HOUR),           # ảnh mỗi thành viên
+    "model": (120, 900),            # mỗi IP, câu tìm mới phải chạy model
+}
+MAX_PENDING = 100                   # ảnh chờ duyệt của mỗi thành viên
 
 
-def login_blocked(conn, key: str) -> bool:
-    n = conn.execute("SELECT COUNT(*) n FROM login_fails WHERE key=? AND at > ?",
-                     (key, int(time.time()) - FAIL_WINDOW)).fetchone()["n"]
-    return n >= MAX_FAILS
+def allow(conn, what: str, who) -> bool:
+    """Ghi một lượt, trả về False nếu đã hết lượt. Đếm và ghi trong cùng một khoá, nên gửi nhiều request cùng lúc cũng không lách được."""
+    limit, window = LIMITS[what]
+    key, now = f"{what}:{who}", int(time.time())
+    stmts = [("SELECT pg_advisory_xact_lock(hashtext(?))", (key,))] if conn.kind == "pg" else []
+    stmts.append(("INSERT INTO login_fails(key, at) SELECT CAST(? AS TEXT), CAST(? AS INTEGER) "
+                  "WHERE (SELECT COUNT(*) FROM login_fails WHERE key=? AND at > ?) < ?", (key, now, key, now - window, limit)))
+    if random.random() < 0.02:
+        stmts.append(("DELETE FROM login_fails WHERE at < ?", (now - HOUR,)))
+    return conn.batch(stmts)[1 if conn.kind == "pg" else 0].rowcount > 0
 
 
-def login_failed(conn, key: str) -> None:
-    now = int(time.time())
-    conn.batch([("DELETE FROM login_fails WHERE at < ?", (now - FAIL_WINDOW,)),
-                ("INSERT INTO login_fails VALUES (?,?)", (key, now))])
-
-
-def login_ok(conn, key: str) -> None:
-    conn.execute("DELETE FROM login_fails WHERE key=?", (key,))
+def reset_limit(conn, what: str, who) -> None:
+    conn.execute("DELETE FROM login_fails WHERE key=?", (f"{what}:{who}",))
     conn.commit()
+
+
+def ip_key(ip: str | None) -> str:
+    """Một nhà mạng cấp cho mỗi khách cả dải IPv6 /64, nên đếm theo dải chứ không theo từng địa chỉ."""
+    try:
+        addr = ipaddress.ip_address((ip or "").split(",")[0].strip())
+    except ValueError:
+        return "?"
+    return str(ipaddress.ip_network((addr, 64), strict=False)) if addr.version == 6 else str(addr)

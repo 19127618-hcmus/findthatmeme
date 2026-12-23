@@ -139,6 +139,11 @@ def init(conn) -> None:
     conn.commit()
 
 
+# Pillow chỉ được giải mã đúng các định dạng này; bộ đọc của định dạng lạ (TIFF, EPS...) hay có lỗ hổng
+FORMATS = {"JPEG": ".jpg", "MPO": ".jpg", "PNG": ".png", "GIF": ".gif", "WEBP": ".webp"}
+MAX_PIXELS = 40_000_000  # ảnh vài trăm KB có thể bung ra hàng trăm triệu điểm ảnh, làm máy chủ hết RAM
+
+
 def image_size(data: bytes) -> tuple[int, int] | tuple[None, None]:
     from PIL import Image, ImageOps
     try:
@@ -149,23 +154,30 @@ def image_size(data: bytes) -> tuple[int, int] | tuple[None, None]:
 
 
 def find_duplicates(conn, data: bytes) -> dict:
-    """Kiểm tra trùng cho ảnh mới. Trả về {"exact": id|None, "similar": [(id, distance)], "hashes": (ph, dh)}."""
+    """Kiểm tra trùng cho ảnh mới. Trả về {"exact": id|None, "similar": [(id, distance)], "hashes": (ph, dh),
+    "sha256", "ext", "data"}; data là ảnh đã bỏ thông tin ẩn, ext theo nội dung thật. Ném ValueError/OSError nếu ảnh không dùng được."""
     from PIL import Image
 
-    from . import imghash
-    digest = hashlib.sha256(data).hexdigest()
-    cands = imghash.compute_with_mirror(Image.open(io.BytesIO(data)))
+    from . import imgclean, imghash
+    with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "GIF", "WEBP"]) as im:  # JPEG gồm cả MPO
+        if im.width * im.height > MAX_PIXELS:
+            raise ValueError("Ảnh có quá nhiều điểm ảnh")
+        ext = FORMATS[im.format]
+        clean = imgclean.clean(data, ext, im.getexif().get(0x0112, 1))
+        cands = imghash.compute_with_mirror(im)
+    digest = hashlib.sha256(clean).hexdigest()
+    same = {digest, hashlib.sha256(data).hexdigest()}  # ảnh cũ trong kho được băm khi còn nguyên thông tin ẩn
     rows = conn.execute("SELECT id, sha256, phash, dhash FROM memes").fetchall()
-    exact = next((r["id"] for r in rows if r["sha256"] == digest), None)
+    exact = next((r["id"] for r in rows if r["sha256"] in same), None)
     similar = imghash.find_similar(cands, [(r["id"], r["phash"], r["dhash"]) for r in rows])
-    return {"sha256": digest, "exact": exact, "similar": similar, "hashes": cands[0]}
+    return {"data": clean, "ext": ext, "sha256": digest, "exact": exact, "similar": similar, "hashes": cands[0]}
 
 
-def add_meme(conn, data: bytes, ext: str, dup: dict, original_name: str, approved: int = 1,
+def add_meme(conn, dup: dict, original_name: str, approved: int = 1,
              uploaded_by: int | None = None) -> int:
-    """Lưu ảnh + thêm vào kho ở trạng thái chờ Claude. Nếu giống ảnh có sẵn (đã được --force) thì ghi vào sổ trùng.
+    """Lưu ảnh (dup: kết quả của find_duplicates) + thêm vào kho ở trạng thái chờ Claude. Nếu giống ảnh có sẵn (đã được --force) thì ghi vào sổ trùng.
     Ném sqlite3.IntegrityError nếu vừa có người đăng đúng ảnh này."""
-    filename = f"{dup['sha256'][:16]}{ext.lower().replace('.jpeg', '.jpg')}"
+    data, filename = dup["data"], f"{dup['sha256'][:16]}{dup['ext']}"
     url = storage.put(filename, data)
     w, h = image_size(data)
     meme_id = conn.execute(

@@ -60,6 +60,15 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 - `ALLOW_REGISTER=0` (Environment Variables trên Vercel) để đóng đăng ký công khai.
 - URL ảnh trên Supabase Storage là công khai: ai biết đúng URL (tên là 16 ký tự hash, khó đoán) thì xem được cả ảnh chưa duyệt.
 
+## Bảo mật
+- Trang chủ có CSP chỉ cho chạy đúng các đoạn `<script>` trong `static/index.html` (`page_csp`): **không dùng `onclick="..."` hay thuộc tính `on*` nào trong HTML**,
+  gắn sự kiện bằng JS. Thêm script, font, ảnh hay API từ tên miền khác thì phải thêm vào `page_csp`.
+- Mọi giới hạn số lượt (đăng nhập, đăng ký, đăng ảnh, chạy model) khai báo ở `LIMITS` trong `app/auth.py`, đếm bằng `auth.allow`, lưu ở bảng `login_fails`.
+- Ảnh tải lên: chỉ giải mã JPEG/PNG/GIF/WebP, tối đa `db.MAX_PIXELS`, đuôi file lấy theo nội dung thật, và bỏ GPS/EXIF (`app/imgclean.py`) trước khi lưu.
+- API không trả người đăng và tên file gốc cho người không liên quan (`load_meme`); thêm trường riêng tư mới thì loại ở đó.
+- Web không nhận URL từ người dùng. Nếu thêm tính năng tải ảnh từ link thì phải chặn IP nội bộ, kể cả sau chuyển hướng (SSRF).
+- Kết nối Postgres bắt buộc TLS. Bản local chỉ nghe ở `127.0.0.1`; trong code và tài liệu ghi `127.0.0.1`, không ghi `localhost`.
+
 ## Chống trùng ảnh (`app/imghash.py`)
 - Trùng y hệt (SHA-256) → luôn chặn. Perceptual hash (pHash + dHash, có so cả bản lật ngang):
   khoảng cách ≤ 6 = **trùng** (nén lại, đổi cỡ, đổi định dạng, thêm viền, watermark, lật);
@@ -153,6 +162,10 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - `GET /api/memes` chỉ trả các trường của thẻ ảnh (`db.card`); web cần thêm trường nào trên lưới thì thêm vào `CARD_COLUMNS` và `CARD_FIELDS`.
   Thêm trường chấm điểm vào `ranking.WEIGHTS` thì phải có trong `SEARCH_COLUMNS`. Dữ liệu đầy đủ lấy ở `/api/memes/{id}`.
 - Trang chủ và logo được CDN của Vercel giữ sẵn, tự làm mới khi deploy. Không đặt cache kiểu đó cho `/api/*` (kết quả tuỳ người xem).
+- Mở trang: web hiện tạm `/first.json` (trang đầu công khai, CDN giữ sẵn) vì máy chủ Vercel ngủ dậy mất tới 5 giây, rồi `/api/memes` trả về thì khớp lại lưới.
+  `/first.json` không được đọc cookie hay chứa gì ngoài ảnh công khai. Lúc mở trang chỉ tải `FIRST` ảnh đầu, ảnh khác giữ chỗ và tải sau (`release` trong `static/index.html`).
+- Mở từ icon màn hình chính thì có service worker `static/sw.js` giữ `/` và `/first.json` trên máy: bản deploy mới hiện từ lần mở thứ hai.
+  Không cho nó lưu `/api/*`. Muốn bỏ thì phải deploy một `sw.js` tự gỡ đăng ký, xoá file thôi thì máy người dùng vẫn chạy bản cũ.
 - Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.
 - Lưới hiện ảnh thu nhỏ WebP (`thumb/<tên>.webp` cạnh ảnh gốc, `storage.make_thumb`; GIF thành WebP động), tự tạo khi đăng/nhập ảnh, thiếu thì web dùng ảnh gốc.
