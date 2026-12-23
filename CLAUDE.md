@@ -201,6 +201,7 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Mở từ icon mà đang chạy bản cũ thì hiện nút "Cập nhật" (`checkVersion`): so `data-version` của trang với `/version` (mã băm của `static/index.html`, `render_index` trong `app/main.py`)
   lúc mở và mỗi lần quay lại app. Chỉ sửa `index.html` mới tính là bản mới; `__VERSION__` phải nằm ngoài thẻ `<script>` vì CSP băm nội dung script.
   Đổi số `CACHE` trong `static/sw.js` thì mọi app đã lưu tự tải lại một lần sang bản mới, không cần bấm: chỉ dùng khi bản cũ không tự cập nhật được.
+- Trên điện thoại, hộp thoại là thẻ nổi bo đủ bốn góc. Ở đầu trang chi tiết kéo xuống thì thoát về lưới (khối `touchstart` ngay sau `closeDialog`); đang sửa nhãn thì tắt để khỏi mất chữ vừa gõ.
 - Trên điện thoại (tới 700px) ô tìm nằm dưới thanh trên đầu, trên PC nổi ở đáy. Hộp thoại `narrow` nằm giữa phần màn hình còn trống, bàn phím mở thì thu gọn (`fitKeyboard`, class `typing`).
 - Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.

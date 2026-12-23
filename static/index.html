@@ -277,7 +277,10 @@
     .typing .corner { top:8px; right:10px; } .typing .hello h2 { margin:0; } .typing .seg { margin-bottom:10px; } .typing #authErr { min-height:0; }
     .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .detail { --mh:50dvh; } .info { padding:12px 8px; }
     .duprow { grid-template-columns:1fr 1fr; } .duprow img { height:150px; } .dupinfo { grid-column:1 / -1; }
-    dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; }
+    /* Thẻ nổi ở đáy, hở đều các cạnh để thấy đủ bốn góc bo */
+    dialog { --gb:max(10px, env(safe-area-inset-bottom)); width:calc(100% - 20px); max-width:none; margin:auto auto var(--gb); max-height:calc(100dvh - var(--gb) - max(10px, env(safe-area-inset-top))); }
+    /* Kéo xuống để thoát chi tiết: --pull chạy từ 0 đến 1 theo ngón tay, nền tối nhạt dần theo */
+    #dlg::backdrop { opacity:calc(1 - var(--pull, 0) * .8); } #dlg.back, #dlg.back::backdrop { transition:transform .3s var(--out), opacity .3s var(--out); }
     #grid { --gap:14px; } .card { border-radius:14px; }
     .savebtn { top:6px; right:6px; width:30px; height:30px; background:rgba(0,0,0,.32); color:#fff; } .savebtn::after { content:""; position:absolute; inset:-6px; }  /* nhỏ cho đỡ che ảnh, vùng bấm vẫn rộng */
     .badge { top:6px; left:6px; } .badge.len { bottom:6px; }
@@ -442,6 +445,45 @@ function closeDialog() {
   // Viền sáng quanh thẻ vừa xem để mắt tìm lại được chỗ cũ
   const c = $(`.card[data-id="${d.dataset.id}"]`);
   if (c) { c.classList.add("was"); setTimeout(() => c.classList.remove("was"), 1500); }
+}
+// Điện thoại: đang ở đầu trang chi tiết mà kéo xuống thì hộp thoại đi theo tay, kéo đủ xa hoặc hất nhanh thì thoát về lưới
+{
+  const d = $("#dlg"), phone = matchMedia("(max-width:700px)");
+  let start = null, dy = 0, speed = 0, last = 0;
+  const place = y => { d.style.transform = y ? `translateY(${y}px)` : ""; d.style.setProperty("--pull", Math.min(1, y / innerHeight)); };
+  d.addEventListener("touchstart", e => {
+    if (start?.on) { start = null; return release(false); }  // đặt thêm ngón thứ hai: thôi kéo
+    const t = e.touches[0];
+    // Đang sửa nhãn thì không cho kéo, kẻo mất chữ vừa gõ; đang phóng to trang hay bôi đen chữ thì để trình duyệt tự lo
+    const ok = phone.matches && e.touches.length === 1 && d.scrollTop <= 0 && d.querySelector(".detail") && !d.querySelector("#labelForm")
+      && !e.target.closest("input, textarea, select") && (window.visualViewport?.scale ?? 1) < 1.01 && getSelection().isCollapsed;
+    start = ok ? { x: t.clientX, y: t.clientY, on: false } : null;
+  }, { passive: true });
+  d.addEventListener("touchmove", e => {
+    if (!start) return;
+    const t = e.touches[0], x = t.clientX - start.x, y = t.clientY - start.y;
+    if (!start.on) {
+      if (Math.hypot(x, y) < 5) return;  // tay rung khi bấm nút
+      if (y <= Math.abs(x) || !e.cancelable) { start = null; return; }  // cuộn lên hoặc vuốt ngang
+      start.on = true; start.y = t.clientY; dy = speed = 0; last = e.timeStamp;
+      d.classList.remove("back");
+    }
+    e.preventDefault();
+    const now = Math.max(0, t.clientY - start.y);
+    speed = (now - dy) / Math.max(1, e.timeStamp - last); dy = now; last = e.timeStamp;
+    place(dy);
+  }, { passive: false });
+  const release = out => {
+    if (out) return closeDialog();  // thu về thẻ từ đúng chỗ đang kéo tới
+    d.classList.add("back"); place(0);
+  };
+  d.addEventListener("touchend", e => {
+    if (!start?.on) return;
+    start = null;
+    release(dy > 110 || (dy > 30 && speed > .5 && e.timeStamp - last < 80));
+  });
+  d.addEventListener("touchcancel", () => { if (start?.on) release(false); start = null; });
+  d.addEventListener("close", () => { start = null; d.classList.remove("back"); place(0); });
 }
 
 // ---------- Tài khoản ----------
