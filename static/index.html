@@ -444,7 +444,7 @@ async function loadMe() {
          <button class="item" id="passBtn">${ic("key")}Đổi mật khẩu</button>
          <button class="item" id="logoutBtn">${ic("out")}Đăng xuất</button></div>`
     : `<button class="btn primary" id="loginBtn">Đăng nhập</button>`;
-  $("#uploadBtn").style.display = me ? "" : "none";
+  $("#uploadBtn").style.display = "none";  // tạm ẩn nút tải lên; mở lại: me ? "" : "none"
   if (!isAdmin()) state.review = "";
   if (!me) state.mine = state.saved = "";
   $("#loginBtn") && ($("#loginBtn").onclick = () => showLogin());
