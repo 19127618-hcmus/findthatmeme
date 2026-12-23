@@ -37,13 +37,12 @@
     --bg:#E7E5E0; --panel:#F7F6F3; --float:#fff; --tile:rgba(22,21,27,.045); --ink:#16151B; --ink-2:rgba(22,21,27,.74); --ink-3:rgba(22,21,27,.64);
     --line:rgba(22,21,27,.1); --pill:rgba(22,21,27,.055); --pill-h:rgba(22,21,27,.1); --on:#2A292F; --on-ink:#F7F6F3; --cta:#16151B; --cta-ink:#F7F6F3;
     --glass:rgba(255,255,255,.88); --shadow:rgba(40,30,60,.22); --accent:#6A57F2; --mint:#0B7A58; --warn:#A8500B; --danger:#C62F49;
-    --grad:linear-gradient(100deg,#7B61FF,#3D8BFF 55%,#1FB89A);
     --out:cubic-bezier(.22,1,.36,1); --std:cubic-bezier(.4,0,.2,1); }
   :root[data-theme="dark"] { color-scheme:dark;
     --bg:#000; --panel:#0F0F10; --float:#1A1A1C; --tile:rgba(255,255,255,.05); --ink:#fff; --ink-2:rgba(235,235,245,.7); --ink-3:rgba(235,235,245,.56);
     --line:rgba(255,255,255,.09); --pill:rgba(255,255,255,.06); --pill-h:rgba(255,255,255,.11); --on:#38383B; --on-ink:#fff; --cta:#F5F2EC; --cta-ink:#16151B;
     --glass:rgba(30,30,32,.86); --shadow:rgba(0,0,0,.6); --accent:#B7A4FF; --mint:#7EE8C0; --warn:#FFB26B; --danger:#FF7D8C;
-    --grad:linear-gradient(100deg,#B7A4FF,#7DB4FF 55%,#A5F2D3); }
+  }
   * { box-sizing:border-box; }
   html { background:var(--bg); -webkit-text-size-adjust:100%; }
   body { margin:0; background:var(--bg); color:var(--ink); font:400 14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
@@ -86,14 +85,6 @@
   [data-theme="dark"] .moon, :root:not([data-theme="dark"]) .sun { display:none; }
 
   main { background:var(--panel); border-radius:20px; padding:0 20px 20px; min-height:calc(100vh - 32px); min-height:calc(100dvh - 32px); display:flex; flex-direction:column; min-width:0; }
-  .hero { margin-bottom:20px; }
-  h1 { margin:0 0 6px; font-size:clamp(26px,3.2vw,34px); font-weight:700; letter-spacing:-.045em; line-height:1.25; text-wrap:balance; }
-  h1 em { font-style:normal; background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent; padding-right:.06em; }
-  .hero p { margin:0; font-size:15px; line-height:1.6; color:var(--ink-2); max-width:60ch; text-wrap:balance; }
-
-  #drop { display:flex; align-items:center; justify-content:center; gap:10px; border:1.5px dashed var(--line); border-radius:16px; padding:14px 18px; color:var(--ink-2); font-size:13px;
-          margin-bottom:16px; transition:border-color .15s, background .15s, color .15s; }
-  #drop.over { border-color:var(--accent); color:var(--ink); background:var(--pill); }
 
   .catbar { position:relative; margin-bottom:16px; }
   #cats { display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; padding:3px; margin:-3px; scroll-behavior:smooth; }
@@ -210,10 +201,7 @@
       <div id="userbox"></div>
       <button class="btn round" id="theme" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối"><svg class="ic moon"><use href="#i-moon"/></svg><svg class="ic sun"><use href="#i-sun"/></svg></button>
     </div>
-    <header class="hero">
-      <div><h1>Tìm meme theo <em>ý nghĩa</em></h1><p>Gõ cảm xúc hoặc tình huống, chọn ảnh ưng ý rồi bấm Copy để dán thẳng vào chat.</p></div>
-    </header>
-    <div id="drop" style="display:none"></div>
+    <h1 class="vh">Tìm meme theo ý nghĩa</h1>
     <nav id="review" aria-label="Duyệt kho"></nav>
     <div class="catbar" id="catbar">
       <div id="cats"></div>
@@ -260,10 +248,6 @@ async function loadMe() {
          <button class="item" id="logoutBtn">${ic("out")}Đăng xuất</button></div>`
     : `<button class="btn primary" id="loginBtn">Đăng nhập</button>`;
   $("#uploadBtn").style.display = me ? "" : "none";
-  $("#drop").style.display = me ? "" : "none";
-  $("#drop").innerHTML = !me ? "" : ic("up") + `<span>${isAdmin()
-    ? "Kéo thả ảnh vào đây hoặc Ctrl/Cmd+V để dán. Ảnh trùng được phát hiện tự động, từ khóa gắn sau."
-    : "Kéo thả ảnh vào đây hoặc Ctrl/Cmd+V để dán. Ảnh hiện công khai sau khi admin duyệt và gắn từ khóa."}</span>`;
   if (!isAdmin()) state.review = "";
   if (!me) state.mine = "";
   $("#loginBtn") && ($("#loginBtn").onclick = () => showLogin());
@@ -794,9 +778,7 @@ async function showPairs() {
 }
 
 $("#file").onchange = e => { upload(e.target.files); e.target.value = ""; };
-const drop = $("#drop");
-["dragenter", "dragover"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave", "drop"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+["dragover", "drop"].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
 document.addEventListener("drop", e => upload(e.dataTransfer.files));
 document.addEventListener("paste", e => upload([...e.clipboardData.items].filter(i => i.kind === "file").map(i => i.getAsFile())));
 
