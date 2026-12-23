@@ -114,11 +114,10 @@
   .catnav { position:absolute; top:50%; translate:0 -50%; width:32px; height:32px; display:none; place-items:center; border-radius:50%; background:var(--panel); border:1px solid var(--line); }
   .catnav.prev { left:0; } .catnav.next { right:0; } .catbar.l .prev, .catbar.r .next { display:grid; }
 
-  #grid { display:flex; gap:12px; align-items:flex-start; }
+  #grid { --gap:20px; display:flex; gap:var(--gap); align-items:flex-start; }
   #grid .col { flex:1; min-width:0; } #grid .empty { flex:1; }
-  .card { position:relative; margin-bottom:12px; padding:8px; border-radius:20px; background:var(--tile); transition:background .2s var(--std), transform .35s var(--out), box-shadow .35s var(--out); }
-  .card:hover { background:var(--pill-h); }
-  .thumb { display:block; width:100%; padding:0; border-radius:13px; overflow:hidden; background:var(--pill); }
+  .card { position:relative; margin-bottom:var(--gap); border-radius:16px; transition:transform .35s var(--out), box-shadow .35s var(--out); }
+  .thumb { display:block; width:100%; padding:0; border-radius:inherit; overflow:hidden; background:var(--pill); }
   .thumb img { display:block; width:100%; height:auto; transition:scale .5s var(--out); }
   .card:hover .thumb img { scale:1.025; } .card .thumb:active img { scale:.97; transition-duration:.12s; }
   /* Di chuột: thẻ nổi lên, nghiêng theo chuột, viền và vệt sáng chạy theo con trỏ (--x, --y, --rx, --ry đặt ở pointermove của #grid) */
@@ -127,11 +126,10 @@
                   -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor;
                   mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
   .thumb { position:relative; } .thumb::after { content:""; position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .25s;
-                  background:radial-gradient(220px circle at calc(var(--x,50%) - 8px) calc(var(--y,50%) - 8px),rgba(255,255,255,.22),transparent 70%); }
+                  background:radial-gradient(220px circle at var(--x,50%) var(--y,50%),rgba(255,255,255,.22),transparent 70%); }
   @media (hover:hover) {
-    .card:hover { z-index:2; background:var(--float); box-shadow:0 22px 44px -14px var(--shadow), 0 8px 34px -10px #6A57F280; }
+    .card:hover { z-index:2; box-shadow:0 22px 44px -14px var(--shadow), 0 8px 34px -10px #6A57F280; }
     .card:hover::before, .card:hover .thumb::after { opacity:1; }
-    .card:hover .t { color:var(--accent); }
   }
   @media (hover:hover) and (prefers-reduced-motion:no-preference) {
     .card:hover { transform:perspective(900px) translateY(-6px) scale(1.025) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)); }
@@ -140,21 +138,18 @@
   }
   .card.opening .thumb img { scale:.97; animation:wait .6s .15s var(--std) infinite alternate; }
   @keyframes wait { to { opacity:.6; } }
-  .meta { display:flex; align-items:flex-end; gap:8px; padding:10px 2px 2px 6px; }
-  .meta > div { flex:1; min-width:0; align-self:center; }
-  .near { color:var(--accent); font-size:12px; }
-  .t { transition:color .2s; font-weight:600; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-  .k { margin-top:2px; font-size:12px; color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .copybtn { min-height:34px; padding:6px 11px; border-radius:10px; font-size:13px; flex:none; }
-  .badge { position:absolute; z-index:1; top:16px; left:16px; display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--float); color:var(--ink); pointer-events:none; }
-  .badge.len { left:auto; right:58px; top:22px; font-variant-numeric:tabular-nums; }
+  /* Nút copy/tải nhanh ở góc dưới ảnh: chỉ máy có chuột, hiện khi di vào. Điện thoại thì bấm vào ảnh để copy, chia sẻ */
+  .copybtn { position:absolute; z-index:2; right:8px; bottom:8px; min-width:36px; min-height:36px; padding:0 10px; border-radius:999px; font-size:13px; opacity:0; }
+  .card:hover .copybtn, .copybtn:is(:focus-visible, .busy, .done, .fail) { opacity:1; }
+  @media (hover:none) { .copybtn { display:none; } }
+  .badge { position:absolute; z-index:1; top:8px; left:8px; display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--float); color:var(--ink); pointer-events:none; }
+  .badge.len { top:auto; bottom:8px; font-variant-numeric:tabular-nums; }
   .badge .ic { width:12px; height:12px; } .badge.ok { color:var(--mint); } .badge.warn { color:var(--warn); }
   /* Nút lưu (tim) ở góc ảnh. Máy có chuột: chỉ hiện khi di vào thẻ hoặc ảnh đã lưu */
-  .savebtn { position:absolute; z-index:2; top:14px; right:14px; width:38px; height:38px; display:grid; place-items:center; border-radius:50%; background:var(--float); color:var(--ink);
+  .savebtn { position:absolute; z-index:2; top:8px; right:8px; width:36px; height:36px; display:grid; place-items:center; border-radius:50%; background:var(--float); color:var(--ink);
              transition:opacity .15s var(--std), transform .15s var(--std); } .savebtn:active { transform:scale(.9); }
   [data-save][aria-pressed="true"] .ic { fill:var(--danger); stroke:var(--danger); }
-  @media (hover:hover) { .savebtn[aria-pressed="false"] { opacity:0; } .card:hover .savebtn, .savebtn:focus-visible { opacity:1; }
-    .badge.len { transition:right .15s var(--std); } .card:not(:hover):not(:focus-within):has(.savebtn[aria-pressed="false"]) .len { right:16px; } }
+  @media (hover:hover) { .savebtn[aria-pressed="false"] { opacity:0; } .card:hover .savebtn, .savebtn:focus-visible { opacity:1; } }
   .empty { color:var(--ink-2); text-align:center; padding:64px 16px; }
   #more { min-height:44px; margin:8px auto 24px; color:var(--ink-2); text-align:center; }
 
@@ -198,8 +193,6 @@
   .thinking .spark { animation:twinkle .9s ease-in-out infinite; }
   @keyframes twinkle { 50% { transform:scale(.65) rotate(45deg); opacity:.55; } }
   .thinking { display:inline-flex; align-items:center; gap:7px; color:var(--accent); font-weight:500; }
-  .near .ic { width:12px; height:12px; margin-right:4px; vertical-align:-2px; }
-  .near .spark { width:11px; height:11px; margin-right:3px; vertical-align:-1px; }
   #q { flex:1; min-width:0; height:42px; padding:0; border:0; outline:0; background:none; font-size:16px; } #q::placeholder { color:var(--ink-3); opacity:1; }
   #q::-webkit-search-cancel-button { cursor:pointer; }
 
@@ -285,6 +278,9 @@
     .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .detail { --mh:50dvh; } .info { padding:12px 8px; }
     .duprow { grid-template-columns:1fr 1fr; } .duprow img { height:150px; } .dupinfo { grid-column:1 / -1; }
     dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; }
+    #grid { --gap:14px; } .card { border-radius:14px; }
+    .savebtn { top:6px; right:6px; width:30px; height:30px; background:rgba(0,0,0,.32); color:#fff; } .savebtn::after { content:""; position:absolute; inset:-6px; }  /* nhỏ cho đỡ che ảnh, vùng bấm vẫn rộng */
+    .badge { top:6px; left:6px; } .badge.len { bottom:6px; }
     dialog::backdrop { bottom:-50vh; }  /* Safari iOS: thanh công cụ thu lại thì nền tối vẫn phủ hết màn hình */
     /* Đăng nhập, đổi mật khẩu: nằm giữa phần màn hình còn trống. --kt, --kb: phần bị cuộn khuất và bị bàn phím che (hàm fitKeyboard) */
     dialog.narrow { width:calc(100% - 28px); max-width:420px; margin:auto; inset-block:var(--kt, 0px) var(--kb, 0px); max-height:calc(100dvh - var(--kt, 0px) - var(--kb, 0px) - 24px); border-radius:24px; }
@@ -842,7 +838,7 @@ async function loadFirst() {
 }
 
 // Mở trang: chỉ tải FIRST ảnh đầu, ảnh khác giữ sẵn chỗ (data-src) và tải sau khi các ảnh đó xong, cuộn trang, hoặc quá 2 giây
-const FIRST = 5;
+const FIRST = 8;
 let holding = true, holdTimer;
 function release() {
   if (!holding) return;
@@ -891,11 +887,12 @@ async function refine(p, ctl) {
 }
 
 // ---------- Lưới masonry: mỗi ảnh vào cột đang thấp nhất, cuộn xuống chỉ nối thêm, không xếp lại ảnh cũ ----------
-const COL_MIN = 240, COL_MAX = 4, GAP = 12;
+const COL_MAX = 7;
 let gridItems = [], colHeights = [], colCount = 0;
 
 function wantedColumns() {
-  return Math.max(1, Math.min(COL_MAX, Math.floor(($("#grid").clientWidth + GAP) / (COL_MIN + GAP))));
+  const w = $("#grid").clientWidth;
+  return Math.max(2, Math.min(COL_MAX, Math.floor(w / (w < 672 ? 160 : 212))));  // điện thoại 2 cột, PC 4-6 cột
 }
 
 function buildColumns() {
@@ -905,13 +902,13 @@ function buildColumns() {
 }
 
 function addToGrid(memes) {
-  const cols = $("#grid").querySelectorAll(".col");
+  const cols = $("#grid").querySelectorAll(".col"), gap = parseFloat(getComputedStyle($("#grid")).columnGap) / cols[0].clientWidth;
   for (const m of memes) {
     let i = 0;
     for (let k = 1; k < colCount; k++) if (colHeights[k] < colHeights[i]) i = k;
     cols[i].insertAdjacentHTML("beforeend", card(m, !m.duration && gridItems.length < (holding ? FIRST : colCount * 2)));
-    // Ước lượng chiều cao theo tỉ lệ ảnh (biết trước từ API) + phần chữ bên dưới
-    colHeights[i] += (m.width && m.height ? m.height / m.width : 1) + (m.status === "done" ? 0.32 : 0.25);
+    // Ước lượng chiều cao theo tỉ lệ ảnh (biết trước từ API) + khoảng cách giữa hai ảnh
+    colHeights[i] += (m.width && m.height ? m.height / m.width : 1) + gap;
     gridItems.push(m);
   }
   holdRest();
@@ -930,18 +927,16 @@ const clock = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 6
 // Video trên lưới chỉ là ảnh bìa, không bao giờ được ưu tiên (first); file video chỉ tải khi mở xem.
 // first: ảnh nằm ngay đầu trang, tải liền thay vì chờ trình duyệt tính xong bố cục. Ảnh khác lúc mới mở trang thì chờ release()
 function card(m, first) {
-  const kws = [...m.keywords_vi, ...m.user_tags].slice(0, 10).join(", ");
   const badge = !m.approved ? `<span class="badge warn">${ic("clock")}Chờ admin duyệt</span>`
               : !isAdmin() ? ""
               : m.status !== "done" ? `<span class="badge">Chưa phân tích</span>`
               : m.verified ? `<span class="badge ok" title="Claude đã kiểm tra">${ic("check")}Verified</span>` : "";
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : "";
-  const done = m.status === "done";
+  const kind = fileKind(m.url), copy = kind?.title ?? "Copy ảnh (dán vào Messenger, Zalo…)";
   return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : ""}
     <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(m.thumb)}" ${m.duration ? "" : `data-full="${esc(m.url)}"`}${dims} alt=""></button>
     ${saveBtn(m, "savebtn")}
-    <div class="meta"><div>${done ? `${m.hot ? `<div class="near">${ic("trend")}${m.hot === "own" ? "Bạn hay dùng" : "Hay dùng"}</div>` : ""}${m.near?.length ? `<div class="near" title="AI thấy gần nghĩa với câu bạn tìm">${SPARK}${esc(m.near.join(", "))}</div>` : ""}<div class="t">${esc(m.title)}</div><div class="k">${esc(kws)}</div>` : ""}</div>
-      <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${fileKind(m.url)?.title ?? "Copy ảnh (dán vào Messenger, Zalo…)"}">${fileKind(m.url)?.label ?? ic("copy") + "Copy"}</button></div></div>`;
+    <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind ? "down" : "copy")}</button></div>`;
 }
 
 $("#grid").onclick = async e => {
