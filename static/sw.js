@@ -1,6 +1,7 @@
 // Chỉ dùng khi web được mở từ icon trên màn hình chính (đăng ký ở cuối index.html).
 // Hiện ngay bản đã lưu trên máy rồi tải bản mới phía sau cho lần mở kế tiếp. Chỉ lưu hai thứ công khai này, không bao giờ lưu /api/*.
-const CACHE = "shell-1", PATHS = ["/", "/first.json"];
+// Đổi số của CACHE thì mọi app đã lưu tự tải lại một lần sang bản mới: chỉ dùng khi bản cũ không tự cập nhật được (vd chưa có nút "Cập nhật").
+const CACHE = "shell-2", PATHS = ["/", "/first.json"];
 
 async function update(path) {
   const res = await fetch(path, { cache: "no-cache" });
@@ -10,8 +11,11 @@ async function update(path) {
 
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(Promise.all(PATHS.map(update))); });
 self.addEventListener("activate", e => e.waitUntil((async () => {
-  for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+  const old = (await caches.keys()).filter(k => k !== CACHE);
+  for (const k of old) await caches.delete(k);
   await clients.claim();
+  // Không chờ navigate: trang mới lại phải chờ service worker này kích hoạt xong
+  if (old.length) for (const c of await clients.matchAll({ type: "window" })) c.navigate(c.url).catch(() => {});
 })()));
 self.addEventListener("fetch", e => {
   const u = new URL(e.request.url);
