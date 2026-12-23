@@ -42,12 +42,12 @@
   :root { color-scheme:light;
     --bg:#E7E5E0; --panel:#F7F6F3; --float:#fff; --tile:rgba(22,21,27,.045); --ink:#16151B; --ink-2:rgba(22,21,27,.74); --ink-3:rgba(22,21,27,.64);
     --line:rgba(22,21,27,.1); --pill:rgba(22,21,27,.055); --pill-h:rgba(22,21,27,.1); --on:#2A292F; --on-ink:#F7F6F3; --cta:#16151B; --cta-ink:#F7F6F3;
-    --glass:rgba(255,255,255,.88); --shadow:rgba(40,30,60,.22); --accent:#6A57F2; --star:#E88A00; --flash:#FFC93C; --mint:#0B7A58; --warn:#A8500B; --danger:#C62F49;
+    --glass:rgba(255,255,255,.96); --shadow:rgba(40,30,60,.22); --accent:#6A57F2; --star:#E88A00; --flash:#FFC93C; --mint:#0B7A58; --warn:#A8500B; --danger:#C62F49;
     --out:cubic-bezier(.22,1,.36,1); --std:cubic-bezier(.4,0,.2,1); }
   :root[data-theme="dark"] { color-scheme:dark;
     --bg:#000; --panel:#0F0F10; --float:#1A1A1C; --tile:rgba(255,255,255,.05); --ink:#fff; --ink-2:rgba(235,235,245,.7); --ink-3:rgba(235,235,245,.56);
     --line:rgba(255,255,255,.09); --pill:rgba(255,255,255,.06); --pill-h:rgba(255,255,255,.11); --on:#38383B; --on-ink:#fff; --cta:#F5F2EC; --cta-ink:#16151B;
-    --glass:rgba(30,30,32,.86); --shadow:rgba(0,0,0,.6); --accent:#B7A4FF; --star:#FFD166; --flash:#fff; --mint:#7EE8C0; --warn:#FFB26B; --danger:#FF7D8C;
+    --glass:rgba(30,30,32,.96); --shadow:rgba(0,0,0,.6); --accent:#B7A4FF; --star:#FFD166; --flash:#fff; --mint:#7EE8C0; --warn:#FFB26B; --danger:#FF7D8C;
   }
   * { box-sizing:border-box; }
   html { background:var(--bg); -webkit-text-size-adjust:100%; }
@@ -141,7 +141,7 @@
   /* Nút copy/tải nhanh ở góc dưới ảnh: chỉ máy có chuột, hiện khi di vào. Điện thoại thì bấm vào ảnh để copy, chia sẻ */
   .copybtn { position:absolute; z-index:2; right:8px; bottom:8px; min-width:36px; min-height:36px; padding:0 10px; border-radius:999px; font-size:13px; opacity:0; }
   .card:hover .copybtn, .copybtn:is(:focus-visible, .busy, .done, .fail) { opacity:1; }
-  @media (hover:none) { .copybtn { display:none; } }
+  @media (hover:none) { .copybtn, .card::before, .thumb::after { display:none; } }
   .badge { position:absolute; z-index:1; top:8px; left:8px; display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--float); color:var(--ink); pointer-events:none; }
   .badge.len { top:auto; bottom:8px; font-variant-numeric:tabular-nums; }
   .badge .ic { width:12px; height:12px; } .badge.ok { color:var(--mint); } .badge.warn { color:var(--warn); }
@@ -155,7 +155,7 @@
 
   /* Ô tìm kiếm nổi */
   .search { position:sticky; z-index:5; bottom:calc(16px + env(safe-area-inset-bottom)); width:min(520px,100%); margin:auto auto 0; display:flex; align-items:center; gap:10px; padding:6px 18px;
-            border-radius:999px; background:var(--glass); border:1px solid var(--line); box-shadow:0 14px 40px -12px var(--shadow); backdrop-filter:blur(20px) saturate(1.4); -webkit-backdrop-filter:blur(20px) saturate(1.4);
+            border-radius:999px; background:var(--glass); border:1px solid var(--line); box-shadow:0 14px 40px -12px var(--shadow);  /* không làm mờ nền (backdrop-filter): cuộn trang thì GPU phải tính lại từng khung hình */
             transition:width .4s var(--out), border-color .2s, box-shadow .3s, transform .35s var(--out); }
   .search:focus-within { width:min(600px,100%); border-color:var(--accent); box-shadow:0 14px 40px -12px var(--shadow), 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
   /* Bình thường chỉ là kính lúp. Di chuột, bấm vào hoặc đang tìm (.hunt, hàm hunt): sao hiện ra và kính rà qua từng ngôi,
@@ -280,6 +280,7 @@
     /* Thẻ nổi ở đáy, hở đều các cạnh để thấy đủ bốn góc bo */
     dialog { --gb:max(10px, env(safe-area-inset-bottom)); width:calc(100% - 20px); max-width:none; margin:auto auto var(--gb); max-height:calc(100dvh - var(--gb) - max(10px, env(safe-area-inset-top))); }
     /* Kéo xuống để thoát chi tiết: --pull chạy từ 0 đến 1 theo ngón tay, nền tối nhạt dần theo */
+    dialog::backdrop { backdrop-filter:none; }
     #dlg::backdrop { opacity:calc(1 - var(--pull, 0) * .8); } #dlg.back, #dlg.back::backdrop { transition:transform .3s var(--out), opacity .3s var(--out); }
     #grid { --gap:14px; } .card { border-radius:14px; }
     .savebtn { top:6px; right:6px; width:30px; height:30px; background:rgba(0,0,0,.32); color:#fff; } .savebtn::after { content:""; position:absolute; inset:-6px; }  /* nhỏ cho đỡ che ảnh, vùng bấm vẫn rộng */
@@ -368,8 +369,8 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-// CSP chặn mọi thuộc tính on* trong HTML nên bắt sự kiện ảnh ở đây: thiếu ảnh thu nhỏ thì dùng ảnh gốc, ảnh gốc tải xong thì bỏ ảnh lót
-document.addEventListener("error", e => { const i = e.target; if (i.dataset?.full) { const u = i.dataset.full; delete i.dataset.full; i.src = u; } }, true);
+// CSP chặn mọi thuộc tính on* trong HTML nên bắt sự kiện ảnh ở đây: thiếu ảnh thu nhỏ thì thử lần lượt các ảnh trong data-full (cách nhau dấu cách), ảnh gốc tải xong thì bỏ ảnh lót
+document.addEventListener("error", e => { const i = e.target; if (i.dataset?.full) { const [u, ...rest] = i.dataset.full.split(" "); i.dataset.full = rest.join(" "); i.src = u; } }, true);
 document.addEventListener("load", e => { if (e.target.matches?.(".shot img")) e.target.style.backgroundImage = ""; }, true);
 const SPARK = `<svg class="spark" aria-hidden="true"><use href="#i-spark"/></svg>`;
 let state = { q: "", category: "", review: "", mine: "", saved: "" }, shown = 0, me = null, loadCtl;
@@ -966,6 +967,9 @@ window.addEventListener("resize", () => {
 
 // Lưới hiện ảnh thu nhỏ WebP (m.thumb), thiếu thì dùng ảnh gốc. Xem chi tiết, copy, chia sẻ, tải về luôn dùng ảnh gốc (m.url).
 const clock = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+// GIF trên lưới chỉ hiện khung hình đầu (thumb/<tên>.still.webp), bấm vào mới chạy; nhiều GIF cùng chạy làm nóng máy, tốn pin.
+const isStill = m => /\.gif$/i.test(m.url);
+const gridSrc = m => isStill(m) ? m.thumb.replace(/\.webp$/, ".still.webp") : m.thumb;
 // Video trên lưới chỉ là ảnh bìa, không bao giờ được ưu tiên (first); file video chỉ tải khi mở xem.
 // first: ảnh nằm ngay đầu trang, tải liền thay vì chờ trình duyệt tính xong bố cục. Ảnh khác lúc mới mở trang thì chờ release()
 function card(m, first) {
@@ -975,8 +979,8 @@ function card(m, first) {
               : m.verified ? `<span class="badge ok" title="Claude đã kiểm tra">${ic("check")}Verified</span>` : "";
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : "";
   const kind = fileKind(m.url), copy = kind?.title ?? "Copy ảnh (dán vào Messenger, Zalo…)";
-  return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : ""}
-    <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(m.thumb)}" ${m.duration ? "" : `data-full="${esc(m.url)}"`}${dims} alt=""></button>
+  return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : isStill(m) ? `<span class="badge len">${ic("play")}GIF</span>` : ""}
+    <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(gridSrc(m))}" ${m.duration ? "" : `data-full="${isStill(m) ? esc(m.thumb) + " " : ""}${esc(m.url)}"`}${dims} alt=""></button>
     ${saveBtn(m, "savebtn")}
     <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind ? "down" : "copy")}</button></div>`;
 }
@@ -1017,13 +1021,20 @@ async function toggleSave(btn) {
   finally { saving.delete(id); }
 }
 
-// Vị trí chuột trong thẻ, cho CSS vẽ vệt sáng và độ nghiêng (tối đa 4 độ)
+// Vị trí chuột trong thẻ, cho CSS vẽ vệt sáng và độ nghiêng (tối đa 4 độ). Chuột báo tới 1000 lần/giây nên chỉ tính một lần mỗi khung hình
+let tiltAt = null;
 $("#grid").addEventListener("pointermove", e => {
-  const c = e.pointerType === "mouse" && e.target.closest(".card");
+  if (e.pointerType !== "mouse") return;
+  if (!tiltAt) requestAnimationFrame(tilt);
+  tiltAt = e;
+});
+function tilt() {
+  const e = tiltAt, c = e.target.closest(".card");
+  tiltAt = null;
   if (!c) return;
   const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   for (const [k, v] of [["--x", x * c.offsetWidth + "px"], ["--y", y * c.offsetHeight + "px"], ["--rx", (.5 - y) * 8 + "deg"], ["--ry", (x - .5) * 8 + "deg"]]) c.style.setProperty(k, v);
-});
+}
 
 // Ảnh hiện trên lưới được cache không kèm header CORS; thêm tham số để trình duyệt tải bản riêng cho canvas
 const corsUrl = url => url.startsWith("http") ? url + "?cors=1" : url;
@@ -1129,7 +1140,7 @@ async function openDetail(id) {
     : !m.verified ? "Nhãn do admin nhập tay"
     : `<span class="ok">Claude đã phân tích${m.verified_at ? ` (${esc(m.verified_at)} UTC)` : ""}</span>`;
   // Giữ đúng chỗ và lót ảnh thu nhỏ (đã có sẵn từ lưới) trong lúc ảnh gốc đang tải
-  const size = m.width && m.height ? ` style="aspect-ratio:${m.width}/${m.height};background-image:url(${esc(m.thumb)})"` : "";
+  const size = m.width && m.height ? ` style="aspect-ratio:${m.width}/${m.height};background-image:url(${esc(gridSrc(m))})"` : "";
   const from = !d.open && canMorph() ? gridThumb(id) : null;  // đang mở sẵn (vừa sửa nhãn xong) thì chỉ thay nội dung
   if (!d.open) d.className = from ? "morph" : "";
   d.dataset.id = id;
@@ -1416,8 +1427,10 @@ loadCats(); load(); loadFirst().catch(() => {});
 const fitKeyboard = () => {
   const v = visualViewport, css = document.documentElement.style;
   if (v.scale > 1.01) return;  // đang phóng to bằng tay
-  css.setProperty("--kt", Math.max(0, v.offsetTop) + "px");
-  css.setProperty("--kb", Math.max(0, innerHeight - v.height - v.offsetTop) + "px");
+  // Cuộn trang cũng gọi vào đây liên tục: chỉ ghi khi số thật sự đổi, vì mỗi lần ghi trình duyệt phải tính lại kiểu của cả trang
+  const set = (k, px) => { const s = Math.round(Math.max(0, px)) + "px"; if (css.getPropertyValue(k) !== s) css.setProperty(k, s); };
+  set("--kt", v.offsetTop);
+  set("--kb", innerHeight - v.height - v.offsetTop);
   document.documentElement.classList.toggle("typing", innerHeight - v.height > 150);
 };
 if (window.visualViewport) ["resize", "scroll"].forEach(ev => visualViewport.addEventListener(ev, fitKeyboard));

@@ -51,6 +51,31 @@ def thumb_name(filename: str) -> str:
     return f"{folder}{slash}thumb/{Path(name).stem}.webp"
 
 
+def still_name(filename: str) -> str:
+    """Một khung hình của GIF, "thumb/abc.still.webp": lưới hiện bản này, vì nhiều GIF cùng chạy làm nóng máy."""
+    return thumb_name(filename).removesuffix(".webp") + ".still.webp"
+
+
+def has_still(filename: str) -> bool:
+    return filename.lower().endswith(".gif")
+
+
+def make_still(data: bytes) -> bytes:
+    """Xét ba khung ở 1/4, 1/2, 3/4 GIF, lấy khung nén ra nặng nhất: khung nhoè hay trống thì nhẹ. Khung đầu thường chưa có gì xảy ra."""
+    from PIL import Image
+    shots = []
+    with Image.open(io.BytesIO(data)) as im:
+        n = getattr(im, "n_frames", 1)
+        for i in sorted({n // 4, n // 2, n * 3 // 4}):
+            im.seek(i)
+            frame = im.convert("RGBA" if im.has_transparency_data else "RGB")
+            frame.thumbnail((THUMB_WIDTH_ANIMATED, frame.height))
+            out = io.BytesIO()
+            frame.save(out, "WEBP", quality=75)
+            shots.append(out.getvalue())
+    return max(shots, key=len)
+
+
 def make_thumb(data: bytes) -> bytes | None:
     """Bản WebP thu nhỏ cho lưới; ảnh động vẫn động. None nếu ảnh động quá lớn để xử lý."""
     from PIL import Image, ImageOps
@@ -78,17 +103,26 @@ def make_thumb(data: bytes) -> bytes | None:
 
 
 def put_thumb(filename: str, data: bytes) -> bool:
-    """Tạo và lưu ảnh thu nhỏ. Lỗi thì chỉ báo: web tự dùng ảnh gốc khi thiếu ảnh thu nhỏ."""
+    """Tạo và lưu ảnh thu nhỏ (GIF thì thêm bản tĩnh). Lỗi thì chỉ báo: web tự dùng ảnh gốc khi thiếu ảnh thu nhỏ."""
+    still = put_still(filename, data) if has_still(filename) else True
+    return _put_small(filename, thumb_name(filename), make_thumb, data) and still
+
+
+def put_still(filename: str, data: bytes) -> bool:
+    return _put_small(filename, still_name(filename), make_still, data)
+
+
+def _put_small(filename: str, name: str, make, data: bytes) -> bool:
     try:
-        thumb = make_thumb(data)
-        if not thumb:
+        small = make(data)
+        if not small:
             return False
         if config.CLOUD:
-            _upload(thumb_name(filename), thumb)
+            _upload(name, small)
         else:
-            path = config.UPLOAD_DIR / thumb_name(filename)
+            path = config.UPLOAD_DIR / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(thumb)
+            path.write_bytes(small)
         return True
     except Exception as e:
         print(f"Không tạo được ảnh thu nhỏ {filename}: {e}")
@@ -133,7 +167,7 @@ def put(filename: str, data: bytes, poster: bytes | None = None) -> str | None:
 
 def delete(filename: str, blob_url: str | None) -> None:
     """Gọi SAU khi đã xoá trong DB. Xoá file lỗi thì chỉ còn file mồ côi, không làm hỏng kho."""
-    for name in (filename, thumb_name(filename)):
+    for name in (filename, thumb_name(filename), *([still_name(filename)] if has_still(filename) else [])):
         if blob_url:
             try:
                 _api("DELETE", f"object/{BUCKET}/{name}")

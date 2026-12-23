@@ -190,11 +190,13 @@ def cmd_thumbs():
     """Ảnh mới tự có ảnh thu nhỏ khi nhập/đăng; lệnh này bù cho ảnh cũ hoặc lần tạo bị lỗi."""
     have = storage.existing_thumbs()
     rows = [r for r in conn.execute("SELECT id, filename, blob_url FROM memes ORDER BY id").fetchall()
-            if storage.thumb_name(r["filename"]) not in have]
+            if storage.thumb_name(r["filename"]) not in have or storage.has_still(r["filename"]) and storage.still_name(r["filename"]) not in have]
 
     def make(r) -> bool:
         try:
             src = storage.local_path(r["filename"], r["blob_url"])
+            if storage.thumb_name(r["filename"]) in have:  # GIF cũ, chỉ thiếu bản tĩnh
+                return storage.put_still(r["filename"], src.read_bytes())
             return storage.put_thumb(r["filename"], video.poster(src) if src.suffix == ".mp4" else src.read_bytes())
         except Exception as e:
             print(f"#{r['id']}: không đọc được ảnh gốc: {e}")

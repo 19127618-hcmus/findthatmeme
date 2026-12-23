@@ -208,7 +208,9 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Thẻ trên lưới chỉ có ảnh, không có chữ (tên và từ khóa xem trong chi tiết): điện thoại 2 cột, PC tới `COL_MAX` cột (`wantedColumns`). Nút copy/tải nhanh chỉ hiện khi di chuột.
   API vẫn phải trả `keywords_vi`, `user_tags` cho thẻ vì app đã lưu trên điện thoại có thể còn chạy bản cũ cần tới hai trường này.
 - Lưới hiện ảnh thu nhỏ WebP (`thumb/<tên>.webp` cạnh ảnh gốc, `storage.make_thumb`; GIF thành WebP động), tự tạo khi đăng/nhập ảnh, thiếu thì web dùng ảnh gốc.
-  Xem chi tiết, copy, chia sẻ, tải về phải luôn dùng ảnh gốc (`url`). Bù ảnh thiếu: `tools.memes thumbs`. Đổi cỡ/chất lượng thì phải đổi tên thư mục vì trình duyệt giữ ảnh 1 năm.
+  Xem chi tiết, copy, chia sẻ, tải về phải luôn dùng ảnh gốc (`url`). Bù ảnh thiếu: `tools.memes thumbs`.
+  GIF trên lưới là ảnh tĩnh `thumb/<tên>.still.webp` kèm nhãn "GIF", bấm vào mới chạy (`gridSrc`): nhiều GIF cùng chạy làm nóng máy.
+  Đổi cỡ/chất lượng thì phải đổi tên thư mục vì trình duyệt giữ ảnh 1 năm.
 - Tag thủ công của người dùng (`user_tags`) không bao giờ bị ghi đè khi `save`.
 - Admin bấm "Sửa nhãn" rồi lưu (`PUT /api/memes/{id}/labels`) thì ảnh thành `done`, `todo` bỏ qua ảnh đó. Khác tag thủ công, nhãn sửa tay **bị ghi đè**
   nếu `save` lại, nên chỉ phân tích lại ảnh `done` khi người dùng yêu cầu.
