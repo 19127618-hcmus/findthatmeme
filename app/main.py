@@ -651,9 +651,22 @@ def service_worker():
         "Cache-Control": f"public, max-age=0, must-revalidate, {CDN}", "Content-Security-Policy": "default-src 'none'; connect-src 'self'"})
 
 
-# ETag theo nội dung: ngày sửa file trên Vercel luôn là một hằng số, dùng ETag mặc định thì hai bản cùng cỡ bị coi là một
 INDEX = config.ROOT / "static" / "index.html"
-INDEX_ETAG = f'"{hashlib.sha256(INDEX.read_bytes()).hexdigest()[:32]}"' if config.ON_VERCEL else None
+
+
+def render_index() -> tuple[str, str]:
+    """(mã phiên bản, trang chủ đã ghi mã đó vào data-version). App trên màn hình chính so mã này với /version để biết có bản mới."""
+    html = INDEX.read_text("utf-8")
+    version = hashlib.sha256(html.encode()).hexdigest()[:32]
+    return version, html.replace("__VERSION__", version, 1)
+
+
+PAGE = render_index() if config.ON_VERCEL else None  # chạy local thì đọc lại mỗi lần để sửa là thấy ngay
+
+
+@app.get("/version", include_in_schema=False)
+def version():
+    return Response((PAGE or render_index())[0], media_type="text/plain", headers={"Cache-Control": f"public, max-age=0, must-revalidate, {CDN}"})
 
 
 def page_csp() -> str:
@@ -676,4 +689,5 @@ def index():
     headers = {"Cache-Control": f"public, max-age=0, must-revalidate, {CDN}", "Content-Security-Policy": PAGE_CSP or page_csp()}
     if config.CLOUD:  # bắt tay sẵn với máy chủ ảnh trong lúc chờ danh sách
         headers["Link"] = f"<{config.SUPABASE_URL}>; rel=preconnect"
-    return FileResponse(INDEX, headers=headers | ({"ETag": INDEX_ETAG} if INDEX_ETAG else {}))
+    version, html = PAGE or render_index()
+    return Response(html, media_type="text/html", headers=headers | {"ETag": f'"{version}"'})

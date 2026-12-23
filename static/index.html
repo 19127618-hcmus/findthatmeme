@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-version="__VERSION__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -268,10 +268,26 @@
     .topbar { margin:0 -14px 10px; padding:10px 14px; border-radius:0; }
     .search { padding-left:16px; }
   }
+  /* Có bản mới (hàm checkVersion): chỉ hiện khi mở từ icon trên màn hình chính */
+  #update { position:fixed; z-index:7; left:50%; translate:-50% 0; bottom:calc(16px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:14px; padding:6px 6px 6px 18px; border-radius:999px;
+            background:var(--float); border:1px solid var(--line); font-size:14px; font-weight:500; white-space:nowrap; box-shadow:0 14px 40px -12px var(--shadow); animation:pop .35s var(--out); }
+  #update[hidden] { display:none; }
+  @media (min-width:701px) { #update { bottom:calc(86px + env(safe-area-inset-bottom)); } }  /* nằm trên ô tìm */
+
   @media (max-width:700px) {
+    /* Ô tìm nằm ngay dưới thanh trên đầu và dính ở đó khi cuộn: dễ thấy, không che ảnh, không bị bàn phím đẩy */
+    .topbar { order:-2; margin-bottom:0; padding-bottom:68px; }  /* chừa nền cho ô tìm nằm đè lên */
+    .search, .search:focus-within { width:100%; }
+    .search { order:-1; z-index:7; top:62px; bottom:auto; margin:-56px 0 14px; padding-block:2px; box-shadow:none; }
+    /* Bàn phím đang mở: bỏ logo, chữ phụ để hai ô nhập và nút gửi cùng nằm trong phần còn lại */
+    .typing dialog.narrow .pad { padding-block:14px; } .typing .hello { padding:4px 0 12px; } .typing :is(.hello img, .hello .muted, #authForm > .btn ~ .muted) { display:none; }
+    .typing .corner { top:8px; right:10px; } .typing .hello h2 { margin:0; } .typing .seg { margin-bottom:10px; } .typing #authErr { min-height:0; }
     .detail { grid-template-columns:minmax(0,1fr); gap:4px; } .shot { position:static; } .detail { --mh:50dvh; } .info { padding:12px 8px; }
     .duprow { grid-template-columns:1fr 1fr; } .duprow img { height:150px; } .dupinfo { grid-column:1 / -1; }
-    dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; } dialog.narrow { max-width:none; }
+    dialog { width:100%; max-width:none; margin:auto 0 0; border-radius:24px 24px 0 0; }
+    dialog::backdrop { bottom:-50vh; }  /* Safari iOS: thanh công cụ thu lại thì nền tối vẫn phủ hết màn hình */
+    /* Đăng nhập, đổi mật khẩu: nằm giữa phần màn hình còn trống. --kt, --kb: phần bị cuộn khuất và bị bàn phím che (hàm fitKeyboard) */
+    dialog.narrow { width:calc(100% - 28px); max-width:420px; margin:auto; inset-block:var(--kt, 0px) var(--kb, 0px); max-height:calc(100dvh - var(--kt, 0px) - var(--kb, 0px) - 24px); border-radius:24px; }
     .brand small, .who, #uploadBtn span { display:none; } #uploadBtn, #meBtn { width:38px; padding:0; } .mename { display:block; }
   }
   /* Chi tiết ảnh trên PC, chia theo tỉ lệ ảnh (shapeOf). Khung ảnh ôm sát ảnh (--iw), hộp thoại rộng theo; ảnh nhỏ được phóng tối đa 1,5 lần.
@@ -346,6 +362,7 @@
   </main>
 </div>
 <dialog id="dlg" tabindex="-1"></dialog>
+<div id="update" role="status" hidden>Có bản mới<button class="btn primary pill" id="updateBtn">Cập nhật</button></div>
 <div id="toast" popover="manual" role="status"></div>
 
 <script>
@@ -1358,8 +1375,35 @@ setInterval(() => { if (!document.hidden && document.activeElement !== $("#q")) 
 // Tải song song; chỗ nào cần biết vai trò người xem thì chờ ready
 const ready = loadMe().catch(() => {});
 loadCats(); load(); loadFirst().catch(() => {});
+// Bàn phím điện thoại che một phần trang mà không báo cho CSS: đo lại để hộp thoại nhỏ luôn nằm giữa phần còn thấy được
+const fitKeyboard = () => {
+  const v = visualViewport, css = document.documentElement.style;
+  if (v.scale > 1.01) return;  // đang phóng to bằng tay
+  css.setProperty("--kt", Math.max(0, v.offsetTop) + "px");
+  css.setProperty("--kb", Math.max(0, innerHeight - v.height - v.offsetTop) + "px");
+  document.documentElement.classList.toggle("typing", innerHeight - v.height > 150);
+};
+if (window.visualViewport) ["resize", "scroll"].forEach(ev => visualViewport.addEventListener(ev, fitKeyboard));
 // Mở từ icon trên màn hình chính: giữ sẵn khung trang trên máy (static/sw.js) để bấm là hiện. Mở bằng trình duyệt thì không cần
-if (navigator.standalone || matchMedia("(display-mode:standalone)").matches) navigator.serviceWorker?.register("/sw.js").catch(() => {});
+if (navigator.standalone || matchMedia("(display-mode:standalone)").matches) {
+  navigator.serviceWorker?.register("/sw.js").catch(() => {});
+  // Trang đang chạy có thể là bản cũ (service worker giữ sẵn, hoặc app để mở nhiều ngày): so với bản trên máy chủ, khác thì mời cập nhật
+  const checkVersion = async () => {
+    const r = await fetch("/version", { cache: "no-cache" });
+    if (r.ok) $("#update").hidden = (await r.text()) === document.documentElement.dataset.version;
+  };
+  checkVersion().catch(() => {});
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion().catch(() => {}); });
+  $("#updateBtn").onclick = async () => {
+    const btn = $("#updateBtn");
+    btn.disabled = true;
+    try {
+      await fetch("/version", { cache: "no-store" });  // mất mạng thì dừng ở đây, giữ nguyên bản đang có
+      for (const k of await caches.keys()) await caches.delete(k);
+      location.reload();
+    } catch { btn.disabled = false; toast("Mất kết nối, thử lại sau"); }
+  };
+}
 </script>
 </body>
 </html>

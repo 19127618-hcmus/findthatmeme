@@ -198,6 +198,9 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
   `/first.json` không được đọc cookie hay chứa gì ngoài ảnh công khai. Lúc mở trang chỉ tải `FIRST` ảnh đầu, ảnh khác giữ chỗ và tải sau (`release` trong `static/index.html`).
 - Mở từ icon màn hình chính thì có service worker `static/sw.js` giữ `/` và `/first.json` trên máy: bản deploy mới hiện từ lần mở thứ hai.
   Không cho nó lưu `/api/*`. Muốn bỏ thì phải deploy một `sw.js` tự gỡ đăng ký, xoá file thôi thì máy người dùng vẫn chạy bản cũ.
+- Mở từ icon mà đang chạy bản cũ thì hiện nút "Cập nhật" (`checkVersion`): so `data-version` của trang với `/version` (mã băm của `static/index.html`, `render_index` trong `app/main.py`)
+  lúc mở và mỗi lần quay lại app. Chỉ sửa `index.html` mới tính là bản mới; `__VERSION__` phải nằm ngoài thẻ `<script>` vì CSP băm nội dung script.
+- Trên điện thoại (tới 700px) ô tìm nằm dưới thanh trên đầu, trên PC nổi ở đáy. Hộp thoại `narrow` nằm giữa phần màn hình còn trống, bàn phím mở thì thu gọn (`fitKeyboard`, class `typing`).
 - Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.
 - Lưới hiện ảnh thu nhỏ WebP (`thumb/<tên>.webp` cạnh ảnh gốc, `storage.make_thumb`; GIF thành WebP động), tự tạo khi đăng/nhập ảnh, thiếu thì web dùng ảnh gốc.
