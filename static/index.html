@@ -479,7 +479,8 @@ function showLogin(mode = "login") {
       <button type="button" data-mode="register" aria-pressed="${reg}" class="${reg ? "on" : ""}">Tạo tài khoản</button></div>` : ""}
     ${nameField(reg)}${passField(reg)}
     <div id="authErr" class="danger" role="alert"></div>
-    <button class="btn primary" type="submit">${reg ? "Tạo tài khoản" : "Đăng nhập"}</button></form>`;
+    <button class="btn primary" type="submit">${reg ? "Tạo tài khoản" : "Đăng nhập"}</button>
+    ${reg ? "" : `<div class="muted" style="margin-top:12px;font-size:12px;text-align:center">Hiện chưa hỗ trợ tính năng quên mật khẩu.</div>`}</form>`;
   if (!d.open) d.showModal();
   const form = $("#authForm");
   $("#close").onclick = () => d.close();
