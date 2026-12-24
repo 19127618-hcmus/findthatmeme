@@ -1065,7 +1065,7 @@ const memeLink = id => `${location.origin}/m/${id}`;
 async function copyLink(id, btn, kind) {
   try { await navigator.clipboard.writeText(memeLink(id)); }
   catch (err) { toast("Không copy được link: " + err.message); flash(btn, false, "Lỗi"); return false; }
-  toast(`Đã copy link ${kind.name}, dán (Ctrl/Cmd+V) vào chat được rồi`); flash(btn, true, "Đã copy");
+  toast(`Đã copy link ${kind.name}, dán${kind.share ? "" : " (Ctrl/Cmd+V)"} vào chat được rồi`); flash(btn, true, "Đã copy");
   return true;
 }
 
@@ -1094,9 +1094,9 @@ function loadFile(url, kind) {
 }
 // Đóng chi tiết khi file chưa tải xong thì dừng, khỏi tốn dữ liệu di động
 function dropLoading() { if (shareReady && !shareReady.file) { shareReady.stop(); shareReady = null; } }
-const SHARE_HINT = /iPhone|iPad|Macintosh/.test(navigator.userAgent)  // iPad tự nhận là Macintosh
-  ? "Bấm Chia sẻ rồi chọn Sao chép để dán vào chat."
-  : "Bấm Chia sẻ rồi chọn app chat, hoặc chọn Sao chép (nếu máy có) để dán.";
+// Bảng chia sẻ của iPhone không có mục Sao chép cho video (đã thử trên máy thật), nhưng có mục lưu thẳng vào Ảnh nên không cần nút Tải về
+const IOS = /iPhone|iPad|Macintosh/.test(navigator.userAgent);  // iPad tự nhận là Macintosh
+const SHARE_HINT = "Bấm Chia sẻ rồi chọn app chat để gửi" + (IOS ? ", hoặc lưu vào Ảnh." : ".");
 async function shareFile(url, btn, kind) {
   if (btn.disabled) return;
   clearTimeout(btn._h); btn._html = kind.label; btn.classList.remove("done", "fail");
@@ -1183,7 +1183,8 @@ async function openDetail(id) {
       <div class="about"><div class="status">${statusLine}${admin && m.nsfw ? ` · <b class="danger">NSFW</b>` : ""}</div>
       <div class="desc">${esc(m.description || m.error || "")}</div>
       <div class="actions"><button class="btn primary" id="copyImg">${kind?.label ?? ic("copy") + "Copy ảnh"}</button>
-        ${kind?.how === "down" ? "" : `<a class="btn" id="downImg" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}
+        ${kind?.share ? `<button class="btn" id="copyLink">${ic("link")}Copy link</button>` : ""}
+        ${kind?.how === "down" || kind?.share && IOS ? "" : `<a class="btn" id="downImg" href="${esc(downloadUrl(m.url))}" download>${ic("down")}Tải về</a>`}
         ${saveBtn(m, "btn", `<span>${m.saved ? "Đã lưu" : "Lưu"}</span>`)}</div>
         ${kind?.share ? `<p class="muted sharehint">${SHARE_HINT}</p>` : ""}</div>
       <div class="more">
@@ -1215,6 +1216,7 @@ async function openDetail(id) {
   $("#copyImg").onclick = e => sendImage(m.url, e.currentTarget, id);
   if (kind?.share && !navigator.connection?.saveData) loadFile(m.url, kind).catch(() => {});
   $("#downImg")?.addEventListener("click", () => countUse(id));
+  $("#copyLink")?.addEventListener("click", async e => { if (await copyLink(id, e.currentTarget, kind)) countUse(id); });
   d.querySelector("[data-save]").onclick = e => toggleSave(e.currentTarget);
   const refresh = () => { load(); loadCats(); };
   if ($("#approve")) $("#approve").onclick = async () => { await api(`/api/memes/${id}/approve`, { method: "POST" }); toast(m.status === "done" ? "Đã duyệt, ảnh đã hiện công khai" : "Đã duyệt, ảnh sẽ hiện công khai sau khi được phân tích"); d.close(); refresh(); };
