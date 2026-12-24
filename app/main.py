@@ -676,9 +676,10 @@ def page_csp() -> str:
     scripts = re.findall(r"<script>(.*?)</script>", INDEX.read_text("utf-8"), re.S)
     hashes = " ".join(f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in scripts)
     images = config.SUPABASE_URL if config.CLOUD else ""
+    # frame-src blob: và frame-ancestors 'self': khung ẩn để copy GIF, video trên iPhone (loadFrame). Khung blob: thừa hưởng CSP này nên 'none' sẽ chặn chính nó
     return (f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; font-src 'self'; manifest-src 'self'; "
-            f"img-src 'self' blob: data: {images}; media-src 'self' blob: {images}; connect-src 'self' {images}; worker-src 'self'; "
-            "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+            f"img-src 'self' blob: data: {images}; media-src 'self' blob: {images}; connect-src 'self' {images}; worker-src 'self'; frame-src blob:; "
+            "base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
 
 
 PAGE_CSP = page_csp() if config.ON_VERCEL else None
