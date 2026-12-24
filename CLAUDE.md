@@ -12,6 +12,7 @@ những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì b
 - `app/ranking.py` – chấm điểm xếp hạng kết quả tìm · `app/vectors.py` + `app/model/` – vector nghĩa · `app/semantic.py` + `app/meanings.py` – bảng nhóm nghĩa
 - `app/mp4.py` – kiểm tra và làm sạch video (không cần ffmpeg) · `tools/video.py` – chuyển mã, ảnh bìa, tờ khung hình (ffmpeg, chỉ ở máy local)
 - `tools/memes.py` – CLI cho Claude · `tools/push_cloud.py` – đẩy kho local lên cloud lần đầu
+- `extension/` – extension Chrome gợi ý meme khi gõ trên Facebook, Messenger · `app/suggest.py` – dữ liệu cho nó (`/suggest.json`)
 - `data/uploads/` – ở chế độ cloud chỉ là cache/backup, CLI tự tải ảnh còn thiếu về · `inbox/` – nơi người dùng thả ảnh thủ công
 - `.env` – chứa token: **không đọc, không in nội dung file này ra**; chỉ sửa đúng dòng cần sửa bằng `sed`
 - SQL viết theo cú pháp SQLite nhưng phải chạy được cả trên Postgres (`RETURNING id`, `ON CONFLICT`, không `INSERT OR ...`).
@@ -138,6 +139,14 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   Đừng gộp lại, đừng bật lại prepacking/arena trong `vectors.py`.
 - Model chỉ được nạp ở lượt tìm đầu tiên (`vectors._load`), không nạp lúc khởi động: mở trang chủ không cần tới nó.
 - Vercel giới hạn 500MB mỗi function, hiện dùng khoảng 365MB; file trong `app/model/` phải dưới 100MB mỗi file (GitHub).
+
+## Extension Chrome (`extension/`)
+- **Chữ người dùng gõ không được rời khỏi máy**: extension tải `/suggest.json` (từ khóa của ảnh công khai, CDN giữ chung, không đọc cookie) rồi tự dò trong `match.js`.
+  Không gọi `/api/memes?q=` với nội dung tin nhắn. Không tự gửi tin: chỉ đính file, người dùng bấm gửi.
+- `normalize`/`fold` trong `match.js` phải giống `words`/`fold` trong `app/db.py`. Từ chat quá thường gặp thì thêm vào `COMMON` (`app/suggest.py`), viết tắt thì vào `SHORT` (`match.js`).
+- `content.js` tìm ô gõ bằng `EDITOR`, loại ô viết bài đăng bằng `POST` (theo nhãn tiếng Việt, tiếng Anh). Đính file bằng cách phát sự kiện `paste`; trang không nhận thì copy để người dùng tự dán.
+- Ảnh trên dải vẽ bằng canvas từ dữ liệu do `background.js` tải, vì CSP của Facebook chặn ảnh từ tên miền khác.
+- Đổi tên miền thì sửa `config.js`, `manifest.json`, `popup.html`, link trong `content.js`. Đổi dạng `/suggest.json` thì bản extension đã cài vẫn phải đọc được.
 
 ## JSON khi `save`
 ```json

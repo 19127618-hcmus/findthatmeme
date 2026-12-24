@@ -39,5 +39,17 @@ Kho Supabase tạo từ trước khi có video: chạy `.venv/bin/python -m tool
 Mỗi ảnh có SHA-256 và hai perceptual hash, nên ảnh bị nén lại, đổi cỡ, thêm viền, lật ngang vẫn bị nhận ra khi tải lên.
 Cặp nghi trùng được ghi vào sổ; admin xem ở tab "🔁 Nghi trùng" để giữ một ảnh hoặc đánh dấu là khác nhau.
 
+## Extension Chrome cho Facebook và Messenger (`extension/`)
+Gõ bình luận hoặc tin nhắn thì một dải meme hợp nội dung hiện ngay trên ô gõ; bấm một cái là đính vào, bạn tự bấm gửi.
+Chữ bạn gõ được dò ngay trên máy, không gửi đi đâu.
+
+Cài đặt:
+1. Mở `chrome://extensions`, bật **Developer mode** (góc trên bên phải).
+2. Bấm **Load unpacked**, chọn thư mục `extension` trong dự án này.
+3. Tải lại các tab Facebook, Messenger đang mở.
+
+Muốn tắt tạm: bấm icon extension rồi bỏ tích. Sửa code extension thì bấm nút tải lại ở `chrome://extensions`, rồi tải lại tab Facebook.
+Extension lấy danh sách từ khóa từ `/suggest.json` trên web (tự cập nhật khoảng 30 phút một lần khi đang dùng), nên web phải được deploy bản có đường này.
+
 ## Chạy web ở máy local
 `./run.sh` → http://127.0.0.1:8000. Không có `SUPABASE_DB_URL` trong `.env` thì dùng `data/` (SQLite) như cũ.

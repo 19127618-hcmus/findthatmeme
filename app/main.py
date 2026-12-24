@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, config, db, mp4, ranking, storage, tagger, vectors
+from . import auth, config, db, mp4, ranking, storage, suggest, tagger, vectors
 
 MAX_FILES_PER_UPLOAD = 30
 
@@ -431,6 +431,16 @@ def first_page():
     Luôn chỉ có ảnh công khai, KHÔNG được đọc cookie hay phụ thuộc người xem. Bản cũ hơn 1 phút vẫn trả ngay, CDN tự làm mới phía sau."""
     body = {"memes": latest(*visible_sql(None), FIRST_PAGE), "categories": categories(None)}
     return JSONResponse(body, headers={"Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=604800"})
+
+
+@app.get("/suggest.json", include_in_schema=False)
+def suggest_index():
+    """Từ khóa của mọi ảnh công khai cho extension Chrome. CDN giữ chung nên KHÔNG được đọc cookie hay phụ thuộc người xem."""
+    clause, params = visible_sql(None)
+    with lock:
+        rows = conn.execute(f"SELECT {db.SEARCH_COLUMNS} FROM memes m WHERE {clause} ORDER BY m.id DESC", params).fetchall()
+    return JSONResponse(suggest.build([db.row_to_dict(r) for r in rows]),
+                        headers={"Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=604800"})
 
 
 @app.get("/api/review-counts")
