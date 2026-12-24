@@ -138,7 +138,7 @@
   }
   .card.opening .thumb img { scale:.97; animation:wait .6s .15s var(--std) infinite alternate; }
   @keyframes wait { to { opacity:.6; } }
-  /* Nút copy nhanh ở góc dưới mọi thẻ: ảnh tĩnh thì copy ảnh, GIF và video thì copy link. Máy có chuột thì hiện khi di vào, điện thoại luôn hiện */
+  /* Nút copy nhanh ở góc dưới mọi thẻ: bấm vào giống hệt nút chính trong chi tiết (sendImage). Máy có chuột thì hiện khi di vào, điện thoại luôn hiện */
   .copybtn { position:absolute; z-index:2; right:8px; bottom:8px; min-width:36px; min-height:36px; padding:0 10px; border-radius:999px; font-size:13px; opacity:0; }
   .card:hover .copybtn, .copybtn:is(:focus-visible, .busy, .done, .fail) { opacity:1; }
   @media (hover:none) { .copybtn { opacity:1; } .card::before, .thumb::after { display:none; } }
@@ -981,21 +981,16 @@ function card(m, first) {
               : m.status !== "done" ? `<span class="badge">Chưa phân tích</span>`
               : m.verified ? `<span class="badge ok" title="Claude đã kiểm tra">${ic("check")}Verified</span>` : "";
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : "";
-  const kind = fileKind(m.url), copy = kind ? `Copy link ${kind.name} để dán vào chat` : "Copy ảnh (dán vào Messenger, Zalo…)";
+  const kind = fileKind(m.url), copy = kind?.title ?? "Copy ảnh (dán vào Messenger, Zalo…)";
   return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : isStill(m) ? `<span class="badge len">${ic("play")}GIF</span>` : ""}
     <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(gridSrc(m))}" ${m.duration ? "" : `data-full="${isStill(m) ? esc(m.thumb) + " " : ""}${esc(m.url)}"`}${dims} alt=""></button>
     ${saveBtn(m, "savebtn")}
-    <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind ? "link" : "copy")}</button></div>`;
+    <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind?.how ?? "copy")}</button></div>`;
 }
 
 $("#grid").onclick = async e => {
   const b = e.target.closest(".copybtn");
-  if (b) {  // bấm một cái là copy xong, kể cả trên điện thoại: GIF, video copy link chứ không mở bảng chia sẻ (phải chờ tải file)
-    e.stopPropagation();
-    const id = +b.closest(".card").dataset.id, kind = fileKind(b.dataset.f);
-    if (!kind) sendImage(b.dataset.f, b, id); else if (await copyLink(id, b, kind)) countUse(id);
-    return;
-  }
+  if (b) { e.stopPropagation(); sendImage(b.dataset.f, b, +b.closest(".card").dataset.id); return; }
   const s = e.target.closest(".savebtn");
   if (s) { toggleSave(s); return; }
   const c = e.target.closest(".card"); if (!c || c.classList.contains("opening")) return;
@@ -1100,29 +1095,32 @@ function loadFile(url, kind) {
 }
 // Đóng chi tiết khi file chưa tải xong thì dừng, khỏi tốn dữ liệu di động
 function dropLoading() { if (shareReady && !shareReady.file) { shareReady.stop(); shareReady = null; } }
-// Bảng chia sẻ của iPhone không có mục Sao chép cho video (đã thử trên máy thật), nhưng có mục lưu thẳng vào Ảnh nên không cần nút Tải về
+// Bảng chia sẻ của iPhone có mục lưu thẳng vào Ảnh nên không cần nút Tải về
 const IOS = /iPhone|iPad|Macintosh/.test(navigator.userAgent);  // iPad tự nhận là Macintosh
-const SHARE_HINT = "Bấm Chia sẻ rồi chọn app chat để gửi" + (IOS ? ", hoặc lưu vào Ảnh." : ".");
+const SHARE_HINT = IOS ? "Bấm Chia sẻ rồi chọn Sao chép để dán vào chat, chọn app để gửi, hoặc lưu vào Ảnh." : "Bấm Chia sẻ rồi chọn app chat để gửi.";
+// iPhone chỉ hiện mục Sao chép cho video khi có chữ đi kèm (GIF thì luôn có). Một dấu cách là đủ, chuỗi rỗng thì không; dán ra đúng file video
+const shareData = (file, kind) => IOS && kind.name === "video" ? { files: [file], text: " " } : { files: [file] };
 async function shareFile(url, btn, kind) {
   if (btn.disabled) return;
-  clearTimeout(btn._h); btn._html = kind.label; btn.classList.remove("done", "fail");
+  const quick = btn.classList.contains("copybtn"), html = quick ? ic("share") : kind.label;  // nút trên lưới chỉ có icon, chữ ngắn để không đè nhãn GIF
+  clearTimeout(btn._h); btn._html = html; btn.innerHTML = html; btn.classList.remove("done", "fail");
   let sent = false;
   try {
     let file = shareReady?.url === url ? shareReady.file : null;
     if (!file) {
-      btn.disabled = true; btn.innerHTML = ic("share") + "Đang tải…"; btn.classList.add("busy");
+      btn.disabled = true; btn.innerHTML = ic("share") + (quick ? "Tải…" : "Đang tải…"); btn.classList.add("busy");
       file = await loadFile(url, kind);
     }
-    btn.classList.remove("busy"); btn.innerHTML = kind.label; flyIcon(btn, 12, -12);
-    await navigator.share({ files: [file] });
+    btn.classList.remove("busy"); btn.innerHTML = html; flyIcon(btn, 12, -12);
+    await navigator.share(shareData(file, kind));
     sent = true;
   } catch (err) {
     // NotAllowedError: tải lâu quá nên trình duyệt không còn coi là thao tác bấm của người dùng
-    if (err.name === "NotAllowedError") toast("Đã tải xong, bấm Chia sẻ lần nữa để gửi");
+    if (err.name === "NotAllowedError") toast("Đã tải xong, bấm lần nữa để gửi");
     else if (err.name !== "AbortError") toast("Không chia sẻ được: " + err.message);
   } finally {
     btn.disabled = false; btn.classList.remove("busy");
-    if (sent) flash(btn, true, "Đã chia sẻ"); else btn.innerHTML = kind.label;
+    if (sent) flash(btn, true, quick ? "Xong" : "Đã chia sẻ"); else btn.innerHTML = html;
   }
   return sent;
 }

@@ -197,7 +197,7 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Mở trang: web hiện tạm `/first.json` (trang đầu công khai, CDN giữ sẵn) vì máy chủ Vercel ngủ dậy mất tới 5 giây, rồi `/api/memes` trả về thì khớp lại lưới.
   `/first.json` không được đọc cookie hay chứa gì ngoài ảnh công khai. Lúc mở trang chỉ tải `FIRST` ảnh đầu, ảnh khác giữ chỗ và tải sau (`release` trong `static/index.html`).
 - Nút chính của video và GIF (`FILE_KINDS` trong `static/index.html`): điện thoại là "Chia sẻ" file gốc (tải sẵn khi mở chi tiết) kèm nút phụ "Copy link",
-  máy tính là "Copy link". Bảng chia sẻ của iPhone không có mục Sao chép cho video.
+  máy tính là "Copy link". Trình duyệt không ghi được GIF, video vào clipboard; phải qua mục Sao chép trong bảng chia sẻ của iPhone. Với video, mục đó chỉ hiện khi có chữ đi kèm nên `shareData` gửi thêm một dấu cách.
   Link là `/m/<id>` (`meme_page` trong `app/main.py`): trang chủ kèm thẻ xem trước của meme, ảnh thẻ ở `/m/<id>.jpg`. CDN giữ chung nên hai đường này
   không được đọc cookie, chỉ hiện ảnh công khai. Đổi tên miền thì sửa `SITE` và các thẻ `og:`/`canonical` trong `static/index.html`.
 - Mở từ icon màn hình chính thì có service worker `static/sw.js` giữ `/` và `/first.json` trên máy: bản deploy mới hiện từ lần mở thứ hai.
@@ -209,7 +209,7 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Trên điện thoại (tới 700px) ô tìm nằm dưới thanh trên đầu, trên PC nổi ở đáy. Hộp thoại `narrow` nằm giữa phần màn hình còn trống, bàn phím mở thì thu gọn (`fitKeyboard`, class `typing`).
 - Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.
-- Thẻ trên lưới chỉ có ảnh, không có chữ (tên và từ khóa xem trong chi tiết): điện thoại 2 cột, PC tới `COL_MAX` cột (`wantedColumns`). Nút copy nhanh: PC hiện khi di chuột, điện thoại luôn hiện ở mọi thẻ; ảnh tĩnh copy ảnh, GIF và video copy link.
+- Thẻ trên lưới chỉ có ảnh, không có chữ (tên và từ khóa xem trong chi tiết): điện thoại 2 cột, PC tới `COL_MAX` cột (`wantedColumns`). Nút copy nhanh: PC hiện khi di chuột, điện thoại luôn hiện ở mọi thẻ; bấm vào phải giống hệt nút chính trong chi tiết (`sendImage`).
   API vẫn phải trả `keywords_vi`, `user_tags` cho thẻ vì app đã lưu trên điện thoại có thể còn chạy bản cũ cần tới hai trường này.
 - Lưới hiện ảnh thu nhỏ WebP (`thumb/<tên>.webp` cạnh ảnh gốc, `storage.make_thumb`; GIF thành WebP động), tự tạo khi đăng/nhập ảnh, thiếu thì web dùng ảnh gốc.
   Xem chi tiết, copy, chia sẻ, tải về phải luôn dùng ảnh gốc (`url`). Bù ảnh thiếu: `tools.memes thumbs`.
