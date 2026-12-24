@@ -209,7 +209,7 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
 - Trên điện thoại (tới 700px) ô tìm nằm dưới thanh trên đầu, trên PC nổi ở đáy. Hộp thoại `narrow` nằm giữa phần màn hình còn trống, bàn phím mở thì thu gọn (`fitKeyboard`, class `typing`).
 - Kho thật nằm trên cloud. Thay đổi schema phải chạy được cho cả SQLite lẫn Postgres (`db.init`).
 - Vercel giới hạn request 4,5MB: web nén ảnh tĩnh quá 4MB; GIF quá 4MB thì đưa vào `inbox/` để nhập từ máy local.
-- Thẻ trên lưới chỉ có ảnh, không có chữ (tên và từ khóa xem trong chi tiết): điện thoại 2 cột, PC tới `COL_MAX` cột (`wantedColumns`). Nút copy nhanh: PC hiện khi di chuột, điện thoại luôn hiện nhưng chỉ ở ảnh tĩnh (GIF, video thì mở chi tiết để chia sẻ).
+- Thẻ trên lưới chỉ có ảnh, không có chữ (tên và từ khóa xem trong chi tiết): điện thoại 2 cột, PC tới `COL_MAX` cột (`wantedColumns`). Nút copy nhanh: PC hiện khi di chuột, điện thoại luôn hiện ở mọi thẻ; ảnh tĩnh copy ảnh, GIF và video copy link.
   API vẫn phải trả `keywords_vi`, `user_tags` cho thẻ vì app đã lưu trên điện thoại có thể còn chạy bản cũ cần tới hai trường này.
 - Lưới hiện ảnh thu nhỏ WebP (`thumb/<tên>.webp` cạnh ảnh gốc, `storage.make_thumb`; GIF thành WebP động), tự tạo khi đăng/nhập ảnh, thiếu thì web dùng ảnh gốc.
   Xem chi tiết, copy, chia sẻ, tải về phải luôn dùng ảnh gốc (`url`). Bù ảnh thiếu: `tools.memes thumbs`.

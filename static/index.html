@@ -138,10 +138,10 @@
   }
   .card.opening .thumb img { scale:.97; animation:wait .6s .15s var(--std) infinite alternate; }
   @keyframes wait { to { opacity:.6; } }
-  /* Nút copy/tải nhanh ở góc dưới ảnh: máy có chuột thì hiện khi di vào. Điện thoại luôn hiện, nhưng chỉ ở ảnh tĩnh; GIF, video thì mở ra để chia sẻ */
+  /* Nút copy nhanh ở góc dưới mọi thẻ: ảnh tĩnh thì copy ảnh, GIF và video thì copy link. Máy có chuột thì hiện khi di vào, điện thoại luôn hiện */
   .copybtn { position:absolute; z-index:2; right:8px; bottom:8px; min-width:36px; min-height:36px; padding:0 10px; border-radius:999px; font-size:13px; opacity:0; }
   .card:hover .copybtn, .copybtn:is(:focus-visible, .busy, .done, .fail) { opacity:1; }
-  @media (hover:none) { .copybtn { opacity:1; } .copybtn.file, .card::before, .thumb::after { display:none; } }
+  @media (hover:none) { .copybtn { opacity:1; } .card::before, .thumb::after { display:none; } }
   .badge { position:absolute; z-index:1; top:8px; left:8px; display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--float); color:var(--ink); pointer-events:none; }
   .badge.len { top:auto; bottom:8px; font-variant-numeric:tabular-nums; }
   .badge .ic { width:12px; height:12px; } .badge.ok { color:var(--mint); } .badge.warn { color:var(--warn); }
@@ -285,7 +285,7 @@
     #dlg::backdrop { opacity:calc(1 - var(--pull, 0) * .8); } #dlg.back, #dlg.back::backdrop { transition:transform .3s var(--out), opacity .3s var(--out); }
     #grid { --gap:14px; } .card { border-radius:14px; }
     .savebtn { top:6px; right:6px; width:30px; height:30px; background:rgba(0,0,0,.32); color:#fff; } .savebtn::after { content:""; position:absolute; inset:-6px; }  /* nhỏ cho đỡ che ảnh, vùng bấm vẫn rộng */
-    .copybtn { right:6px; bottom:6px; min-width:30px; min-height:30px; padding:0 7px; } .copybtn:not(.busy, .done, .fail) { background:rgba(0,0,0,.32); color:#fff; } .copybtn::after { content:""; position:absolute; inset:-6px; }
+    .copybtn { right:6px; bottom:6px; min-width:30px; min-height:30px; padding:0 7px; } .copybtn:not(.busy, .done, .fail) { background:rgba(0,0,0,.6); color:#fff; } .copybtn::after { content:""; position:absolute; inset:-6px; }
     .badge { top:6px; left:6px; } .badge.len { bottom:6px; }
     dialog::backdrop { bottom:-50vh; }  /* Safari iOS: thanh công cụ thu lại thì nền tối vẫn phủ hết màn hình */
     /* Đăng nhập, đổi mật khẩu: nằm giữa phần màn hình còn trống. --kt, --kb: phần bị cuộn khuất và bị bàn phím che (hàm fitKeyboard) */
@@ -981,16 +981,21 @@ function card(m, first) {
               : m.status !== "done" ? `<span class="badge">Chưa phân tích</span>`
               : m.verified ? `<span class="badge ok" title="Claude đã kiểm tra">${ic("check")}Verified</span>` : "";
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : "";
-  const kind = fileKind(m.url), copy = kind?.title ?? "Copy ảnh (dán vào Messenger, Zalo…)";
+  const kind = fileKind(m.url), copy = kind ? `Copy link ${kind.name} để dán vào chat` : "Copy ảnh (dán vào Messenger, Zalo…)";
   return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : isStill(m) ? `<span class="badge len">${ic("play")}GIF</span>` : ""}
     <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(gridSrc(m))}" ${m.duration ? "" : `data-full="${isStill(m) ? esc(m.thumb) + " " : ""}${esc(m.url)}"`}${dims} alt=""></button>
     ${saveBtn(m, "savebtn")}
-    <button class="btn primary copybtn${kind ? " file" : ""}" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind?.how ?? "copy")}</button></div>`;
+    <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind ? "link" : "copy")}</button></div>`;
 }
 
 $("#grid").onclick = async e => {
   const b = e.target.closest(".copybtn");
-  if (b) { e.stopPropagation(); sendImage(b.dataset.f, b, +b.closest(".card").dataset.id); return; }
+  if (b) {  // bấm một cái là copy xong, kể cả trên điện thoại: GIF, video copy link chứ không mở bảng chia sẻ (phải chờ tải file)
+    e.stopPropagation();
+    const id = +b.closest(".card").dataset.id, kind = fileKind(b.dataset.f);
+    if (!kind) sendImage(b.dataset.f, b, id); else if (await copyLink(id, b, kind)) countUse(id);
+    return;
+  }
   const s = e.target.closest(".savebtn");
   if (s) { toggleSave(s); return; }
   const c = e.target.closest(".card"); if (!c || c.classList.contains("opening")) return;
