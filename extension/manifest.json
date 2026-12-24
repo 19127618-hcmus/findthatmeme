@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "FindThatMeme cho Facebook và Messenger",
   "short_name": "FindThatMeme",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Gõ bình luận hoặc tin nhắn, meme hợp nội dung tự hiện ra. Bấm một cái là đính vào.",
   "minimum_chrome_version": "116",
   "icons": { "48": "icon-48.png", "128": "icon-128.png" },

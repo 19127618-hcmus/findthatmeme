@@ -25,10 +25,13 @@ def _weights(m: dict) -> dict[tuple, float]:
 
 
 def _groups(m: dict, weights: dict[tuple, float]) -> dict[str, float]:
-    """{nhóm nghĩa: độ chắc}. Tiêu đề và nhân vật chỉ dùng để biết ảnh có con gì."""
+    """{nhóm nghĩa: độ chắc}. Ảnh có con gì thì xem ở tiêu đề, nhân vật và tag gọi thẳng tên con đó; biệt danh trong tag dễ mang nghĩa khác
+    ("hoàng thượng" là mèo, nhưng ở ảnh phim cung đấu là vua)."""
     table, out = semantic.table(), {}
     for tag, w in weights.items():
         for g, sure in table.tag(" ".join(tag)).items():
+            if g in semantic.SUBJECTS and g not in tag:
+                continue
             out[g] = max(out.get(g, 0.0), w * sure)
     for text in [m["title"] or "", *m["characters"]]:
         for g in table.tag(text):

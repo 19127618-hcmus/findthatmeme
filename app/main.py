@@ -662,6 +662,20 @@ def service_worker():
         "Cache-Control": f"public, max-age=0, must-revalidate, {CDN}", "Content-Security-Policy": "default-src 'none'; connect-src 'self'"})
 
 
+@app.api_route("/extension.zip", methods=["GET", "HEAD"], include_in_schema=False)
+def extension_zip():
+    """Extension Chrome để tải về cài tay, đóng gói ngay từ thư mục extension/ nên luôn đúng bản đang deploy."""
+    import io
+    import zipfile
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted((config.ROOT / "extension").iterdir()):
+            if f.is_file() and not f.name.startswith("."):
+                z.write(f, f"findthatmeme-extension/{f.name}")
+    return Response(out.getvalue(), media_type="application/zip", headers={
+        "Content-Disposition": 'attachment; filename="findthatmeme-extension.zip"', "Cache-Control": f"public, max-age=0, must-revalidate, {CDN}"})
+
+
 INDEX = config.ROOT / "static" / "index.html"
 
 

@@ -146,6 +146,8 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 - `normalize`/`fold` trong `match.js` phải giống `words`/`fold` trong `app/db.py`. Từ chat quá thường gặp thì thêm vào `COMMON` (`app/suggest.py`), viết tắt thì vào `SHORT` (`match.js`).
 - `content.js` tìm ô gõ bằng `EDITOR`, loại ô viết bài đăng bằng `POST` (theo nhãn tiếng Việt, tiếng Anh). Đính file bằng cách phát sự kiện `paste`; trang không nhận thì copy để người dùng tự dán.
 - Ảnh trên dải vẽ bằng canvas từ dữ liệu do `background.js` tải, vì CSP của Facebook chặn ảnh từ tên miền khác.
+- Nút "Tải extension" trên web tải `/extension.zip`, máy chủ đóng gói từ thư mục `extension/` nên đừng thêm thư mục này vào `.vercelignore`.
+  Sửa code extension thì tăng `version` trong `manifest.json`; người đã cài tay phải tự tải lại bản mới.
 - Đổi tên miền thì sửa `config.js`, `manifest.json`, `popup.html`, link trong `content.js`. Đổi dạng `/suggest.json` thì bản extension đã cài vẫn phải đọc được.
 
 ## JSON khi `save`

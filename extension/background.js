@@ -65,4 +65,5 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
-chrome.runtime.onInstalled.addListener(() => { ready(); });
+// Vừa cài hoặc cập nhật thì lấy danh sách mới ngay, không chờ bản cũ hết hạn
+chrome.runtime.onInstalled.addListener(() => { savedAt = 0; ready().then(() => refreshing ?? refresh()).catch(() => {}); });

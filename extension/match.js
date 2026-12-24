@@ -92,7 +92,7 @@ export class Matcher {
 
     const ranked = [...scores].map(([i, ideas]) => [i, [...ideas.values()].reduce((a, b) => a + b, 0)]).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
     // Chỉ nhắc tới con vật thì vẫn gợi ý, nhưng một từ khớp mờ nhạt khác thì thôi
-    const best = ranked[0]?.[1] || 0, floor = best >= MIN ? MIN * 0.7 : SUBJECT * 0.6;
+    const best = ranked[0]?.[1] || 0, floor = best >= MIN ? MIN * 0.7 : SUBJECT * 0.45;
     return ranked.filter(([, s]) => s >= Math.max(floor, best * CUT)).slice(0, limit).map(([i]) => this.memes[i]);
   }
 }

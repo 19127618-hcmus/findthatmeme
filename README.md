@@ -44,8 +44,9 @@ Gõ bình luận hoặc tin nhắn thì một dải meme hợp nội dung hiện
 Chữ bạn gõ được dò ngay trên máy, không gửi đi đâu.
 
 Cài đặt:
+0. Người khác: bấm **Tải extension** trên web (chỉ hiện trên máy tính) rồi giải nén; ở máy này thì dùng luôn thư mục `extension`.
 1. Mở `chrome://extensions`, bật **Developer mode** (góc trên bên phải).
-2. Bấm **Load unpacked**, chọn thư mục `extension` trong dự án này.
+2. Bấm **Load unpacked**, chọn thư mục đó.
 3. Tải lại các tab Facebook, Messenger đang mở.
 
 Muốn tắt tạm: bấm icon extension rồi bỏ tích. Sửa code extension thì bấm nút tải lại ở `chrome://extensions`, rồi tải lại tab Facebook.

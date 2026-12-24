@@ -90,6 +90,8 @@
   .nav:focus-visible { outline-offset:-2px; }
   .nav span { margin-left:6px; font-size:12px; color:var(--ink-3); font-variant-numeric:tabular-nums; }
   .nav:hover { color:var(--ink); background:var(--pill); } .nav.on { color:var(--ink); background:var(--pill-h); }
+  @media (max-width:700px), (pointer:coarse) { #extBtn { display:none; } }  /* điện thoại không cài được extension */
+  .steps { margin:14px 0 18px; padding-left:20px; } .steps li { margin-bottom:9px; } .steps code { padding:2px 6px; border-radius:6px; background:var(--pill); font-size:13px; }
   #userbox { min-width:0; display:flex; align-items:center; gap:8px; }
   #meBtn { min-width:0; padding-block:3px; border-radius:999px; text-align:left; }
   #meMenu { position:fixed; inset:auto; margin:0; min-width:190px; max-width:calc(100vw - 28px); padding:6px; border:1px solid var(--line); border-radius:16px; background:var(--float); color:var(--ink); box-shadow:0 14px 40px -12px var(--shadow); }
@@ -347,6 +349,7 @@
     <div class="topbar">
       <div class="brand"><img src="/logo.svg?v=2" alt="" width="40" height="40"><div>FindThatMeme<small>Kho meme tiếng Việt</small></div></div>
       <label class="btn pill" id="uploadBtn" style="display:none"><svg class="ic"><use href="#i-up"/></svg><span>Tải lên</span><input id="file" class="vh" type="file" accept="image/*,video/mp4,video/quicktime" multiple aria-label="Tải ảnh, video lên"></label>
+      <a class="btn pill" id="extBtn" href="/extension.zip" download title="Gợi ý meme khi gõ trên Facebook, Messenger"><svg class="ic"><use href="#i-down"/></svg>Tải extension</a>
       <div id="userbox"></div>
       <button class="btn round" id="theme" aria-label="Đổi giao diện sáng/tối" title="Đổi giao diện sáng/tối"><svg class="ic moon"><use href="#i-moon"/></svg><svg class="ic sun"><use href="#i-sun"/></svg></button>
     </div>
@@ -586,6 +589,21 @@ function showLogin(mode = "login") {
   if (old) { form.username.value = old; form.username.oninput(); }
   form.username.focus();
 }
+
+// ---------- Extension Chrome ----------
+// Bấm nút là tải file luôn (thẻ <a download>), đồng thời hiện cách cài vì Chrome không cho web tự cài hay mở chrome://extensions
+$("#extBtn").addEventListener("click", () => {
+  drawDialog("narrow", `<div class="pad keep">${dialogHead("Cài extension")}
+    <div class="muted">Đang tải file về. Cài xong, gõ bình luận hay tin nhắn trên Facebook, Messenger là meme hợp nội dung tự hiện ra. Dùng cho Chrome, Edge, Cốc Cốc trên máy tính.</div>
+    <ol class="steps">
+      <li>Giải nén file <b>findthatmeme-extension.zip</b> vào chỗ cố định, cài xong đừng xoá thư mục đó.</li>
+      <li>Mở <code>chrome://extensions</code> rồi bật <b>Developer mode</b> (Chế độ dành cho nhà phát triển).</li>
+      <li>Bấm <b>Load unpacked</b> (Tải tiện ích đã giải nén), chọn thư mục vừa giải nén.</li>
+      <li>Tải lại tab Facebook, Messenger rồi gõ thử "buồn cười quá".</li>
+    </ol>
+    <button class="btn primary" id="copyExt" style="width:100%;min-height:44px">${ic("copy")}Copy địa chỉ chrome://extensions</button></div>`);
+  $("#copyExt").onclick = () => navigator.clipboard.writeText("chrome://extensions").then(() => toast("Đã copy, dán vào thanh địa chỉ"), () => toast("Không copy được, bạn gõ tay nhé"));
+});
 
 // ---------- Quản lý người dùng (admin) ----------
 const roleName = r => r === "admin" ? "Admin" : "Thành viên";

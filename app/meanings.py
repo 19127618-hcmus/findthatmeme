@@ -232,7 +232,7 @@ chó: con chó, cún, cún con, corgi, shiba, doge, cheems, chihuahua, chó ta, 
 # Cụm chứa một từ trong bảng nhưng không mang nghĩa của từ đó
 IGNORE = """
 đánh muỗi, mẹ kiếp, không vui không buồn, đá bóng, bóng đá, đánh răng, chó mèo, hai con chó, mèo tom, tom và jerry, mèo khủng long,
-mèo máy xay, mèo ngồi bàn, mèo hoodie, bò ơi, trâu ăn cỏ, giật điện, điện giật, ổ điện, bay, chó mặt người, đồ tồi tệ, bạn ơi,
+mèo máy xay, mèo ngồi bàn, mèo hoodie, bò ơi, trâu ăn cỏ, giật điện, điện giật, ổ điện, bay, chó mặt người, gấu mèo, đồ tồi tệ, bạn ơi,
 nhìn sát, dí sát mặt, đêm nay, ngồi ngoan, chị ơi, tiếng anh bồi, phim cũ, bản đồ, ngón tay, máy xay sinh tố, địa danh, đi bơi,
 thầy hư, tắm sông, để tao xem, ăn thử chưa, ăn cỏ, ăn hành, ăn dép, đi xe buýt, không phải, tóc mái ngố, tính tình, chào hàng,
 bồ câu, chú thuật hồi chiến, đàm phán, sư tử, không ăn thua, yêu thương bạo lực, nằm im, lịch sự trước, xay mê, úm ba la, phá cách,
