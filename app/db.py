@@ -454,15 +454,19 @@ def words(s: str) -> tuple[str, ...]:
 
 
 def search_sql(conn, q: str) -> tuple[str, list] | None:
-    """(điều kiện, tham số) lọc thô ảnh (bảng m) có ít nhất một từ trong câu tìm; None nếu q không có chữ nào.
+    """(điều kiện, tham số) lọc thô ảnh (bảng m) có ít nhất một từ trong câu tìm hoặc một cụm đồng nghĩa (app/meanings.py); None nếu q không có chữ nào.
     app/ranking.py mới quyết định ảnh nào thật sự khớp. Từ ngắn khớp nguyên từ, từ dài khớp cả tiền tố."""
     terms = fold(q).split()
     if not terms:
         return None
+    from . import semantic
+    others = sorted(semantic.table().synonyms(words(q)))
     if conn.kind == "pg":
-        match, query = "doc @@ to_tsquery('simple', ?)", " | ".join(f"{w}:*" if len(w) >= 3 else w for w in terms)
+        match = "doc @@ to_tsquery('simple', ?)"
+        query = " | ".join([f"{w}:*" if len(w) >= 3 else w for w in terms] + [" <-> ".join(t) for t in others])
     else:
-        match, query = "memes_fts MATCH ?", " OR ".join(f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in terms)
+        match = "memes_fts MATCH ?"
+        query = " OR ".join([f'"{w}"*' if len(w) >= 3 else f'"{w}"' for w in terms] + [f'"{" ".join(t)}"' for t in others])
     exts = [f"%{ext}" for ext, names in TYPES.items()
             if any(n == t or len(t) >= 3 and n.startswith(t) for n in names for t in terms)]
     where = f"m.id IN (SELECT rowid FROM memes_fts WHERE {match})" + " OR m.filename LIKE ?" * len(exts)

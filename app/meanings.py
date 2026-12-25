@@ -13,10 +13,10 @@ sợ hãi ~ hoang mang, giật mình: sợ, sợ quá, sợ sệt, sợ vãi, h�
 hoang mang ~ bối rối, khó hiểu, ngơ ngác: hoang mang quá, hoang mang tột độ, hoang mang style, bàng hoàng, choáng, choáng váng, choáng ngợp, rối bời, rối trí, rối não, rối như tơ vò, mất phương hướng, không biết làm sao, không biết phải làm gì, hoảng, hoảng loạn, chuyện gì đang xảy ra, chuyện gì vậy, chóng mặt, quay cuồng, hoa mắt
 bối rối ~ xấu hổ, ngơ ngác: lúng túng, khó xử, lúng ta lúng túng, ngượng nghịu, gượng gạo, ngại ngùng, bất tiện, awkward, sượng, sượng trân, sượng sùng, không biết nói gì, ngập ngừng, ấp úng, đơ người, ái ngại, kẹt giữa hai người, bị kẹp giữa, tiến thoái lưỡng nan, confused, e dè
 khó hiểu ~ ngơ ngác, thắc mắc, bất ngờ: không hiểu, không hiểu gì, không hiểu nổi, chả hiểu gì, chẳng hiểu gì, chưa hiểu, ủa, ủa gì vậy, ủa vậy hả, là sao, sao vậy, hả, hả cái gì, gì vậy, gì vậy má, gì dạ má, gì má, cái gì, cái gì cơ, cái gì đây, nói gì vậy má, nói gì cơ, mày nói gì, cảnh giới gì đây, kỳ quặc, kỳ lạ, lạ lùng, vô lý, vô lý vừa phải thôi, trông sai sai, có gì đó sai sai, sai sai, bí hiểm, khó hỉu, wtf, what, confused, mèo hỏi chấm, hỏi chấm, dấu hỏi, chấm hỏi
-ngơ ngác ~ đơ, ngốc nghếch: ngơ, ngơ ngơ, ngáo ngơ, ngớ người, ngẩn người, ngẩn ngơ, ngu ngơ, bỡ ngỡ, tròn mắt, mắt tròn, ngố, ngố tàu, mặt ngố, lú, lú lẫn, ngáo, vô tri, não loading, não chưa load, mèo loading, đang load, não không theo kịp, não đình công, clueless
+ngơ ngác ~ đơ, ngốc nghếch: ngơ, ngơ ngơ, ngáo ngơ, ngớ người, ngẩn người, ngẩn ngơ, ngu ngơ, bỡ ngỡ, ngố, ngố tàu, mặt ngố, lú, lú lẫn, ngáo, vô tri, não loading, não chưa load, mèo loading, đang load, não không theo kịp, não đình công, clueless
 đơ: đứng hình, đơ người, mặt đơ, đơ toàn tập, chết lặng, cứng họng, hoá đá, hóa đá, tê liệt, treo máy, lag, loading, đang load, não loading, não chưa load, mèo loading, não đình công, nhìn vô định, thất thần, đờ đẫn, đờ người
 thắc mắc ~ nghi ngờ, tò mò, hỏi han: hỏi, câu hỏi, hỏi chấm, dấu hỏi, chấm hỏi, cho hỏi, tại sao, vì sao, hỏi ngu, là sao, có ý kiến, why
-bất ngờ ~ khó tin, giật mình: vkl, vcl, vl, vãi l, vãi cả l, vãi nồi, vãi đạn, đậu xanh, ngạc nhiên, sốc, shock, kinh ngạc, ngỡ ngàng, sửng sốt, sững sờ, bật ngửa, há hốc, há hốc mồm, há mồm, á đù, ồ, wow, bất ngờ chưa, không ngờ, nghe tin sốc, trợn mắt, ối giời ơi, ối dồi ôi, trời ơi, trời đất ơi, ôi trời, oh my god, oh shit, omg, vãi, vãi lồn, vãi chưởng, vãi cả, ghê vậy, giả vờ ngạc nhiên, trầm trồ, surprised, shocked
+bất ngờ ~ khó tin, giật mình: vkl, vcl, vl, vãi l, vãi cả l, vãi nồi, vãi đạn, đậu xanh, ngạc nhiên, sốc, shock, kinh ngạc, ngỡ ngàng, sửng sốt, sững sờ, bật ngửa, há hốc, há hốc mồm, á đù, ồ, wow, bất ngờ chưa, không ngờ, nghe tin sốc, trợn mắt, ối giời ơi, ối dồi ôi, trời ơi, trời đất ơi, ôi trời, oh my god, oh shit, omg, vãi, vãi lồn, vãi chưởng, vãi cả, ghê vậy, giả vờ ngạc nhiên, trầm trồ, surprised, shocked
 khó tin ~ nghi ngờ: không thể tin được, không thể tin nổi, không tin nổi, không tin, không tin được, tin được không, có tin được không, thật không, thật không đó, thật luôn hả, thật luôn, thật á, thật hả, thế à, ảo thật đấy, ảo thật, ảo ma, unbelievable, đùa à, giỡn hả, really
 giật mình ~ sợ hãi: hết hồn, hú hồn, giật nảy mình, hú vía, giật bắn, thót tim, hù, dọa ma
 chột dạ ~ xin lỗi, bị bắt quả tang, sợ hãi: có tật giật mình, tật giật mình, giật mình thon thót, nhột, bị nói trúng tim đen, trúng tim đen, đánh trống lảng, huýt sáo cho qua, lảng tránh, bị lộ, lộ rồi, guilty
@@ -59,16 +59,16 @@ giận dỗi ~ làm nũng, tủi thân: dỗi, hờn, hờn dỗi, giận hờn,
 ghét ~ ghê tởm, khinh thường: ghét bỏ, căm ghét, căm thù, thù, thù ghét, hận, không ưa, không thích, chán ghét, nhìn là thấy ghét, ghét người yêu nhau, ghét tụi yêu nhau, hate
 ghê tởm: ghê, ghê quá, kinh, kinh tởm, kinh dị, tởm, tởm lợm, gớm, gớm ghiếc, buồn nôn, mắc ói, ói, nôn, nôn oẹ, ọe, muốn ói, bốc mùi, thối, hôi, thúi quá, bịt mũi, mùi gì vậy, ai xì hơi, xì hơi vào mặt, sến quá, disgusting, eww
 khinh thường ~ chê bai, mỉa mai, kiêu ngạo, liếc: khinh, khinh bỉ, khinh ra mặt, khinh khỉnh, coi thường, xem thường, coi khinh, cười khinh, dè bỉu, nhìn bằng nửa con mắt, nhìn đểu, nhìn từ trên xuống, mèo khinh bỉ, thượng đẳng, rác rưởi, disdain, contempt
-chê bai ~ mỉa mai, phán xét: chê, chê ỏng chê eo, chê bôi, dìm hàng, dìm, bĩu môi, trề môi, dở, dở tệ, xấu, tệ, tệ hại, lố lăng, xàm, body shaming, chê mập, phèn, quê mùa, cringe, cùi bắp, sến, bớt xạo, chụp xấu, không ngon
+chê bai ~ mỉa mai, phán xét: chê, chê ỏng chê eo, chê bôi, dìm hàng, dìm, bĩu môi, trề môi, dở, dở tệ, tệ, tệ hại, lố lăng, xàm, body shaming, chê mập, phèn, quê mùa, cringe, cùi bắp, sến, bớt xạo, không ngon
 mỉa mai ~ trêu chọc, cà khịa: châm biếm, chế giễu, chế nhạo, giễu cợt, nhạo báng, khen đểu, cười đểu, cười khẩy, cười nửa miệng, nhếch mép, cười vào mặt, móc mỉa, đá đểu, xỉa xói, sarcasm, tự giễu, tự trào
 cà khịa ~ trêu chọc, khiêu khích: khịa, xỏ xiên, đá xéo, nói móc, khen đểu, châm chọc, kháy, nói kháy, cười vào mặt, rap diss
 trêu chọc ~ chơi khăm: trêu, trêu ghẹo, trêu ngươi, trêu tức, chọc, chọc ghẹo, chọc quê, ghẹo, giỡn, đùa, đùa giỡn, lêu lêu, lè lưỡi, thè lưỡi, lầy, lầy lội, nhây, nhờn, lờn mặt, bị trêu, tease, cợt nhả
 chơi khăm ~ gian xảo: troll, sắp troll, chơi xỏ, chơi đểu, phá, phá đám, phá đồ, phá bĩnh, bày trò, nghịch ngợm, tinh nghịch, tinh quái, chơi ngu, xúi dại, mắc bẫy, gài bẫy, bẫy, bị lừa, lừa, prank
 khiêu khích ~ doạ nạt, thách thức: gây sự, kiếm chuyện, gây hấn, cà khịa, nhìn gì, mày nói ai, thích gì, láo, láo này, hỗn, bố láo, mất dạy, hỗn láo, hỗn xược, xấc xược, hống hách, nói lại coi, nói lại xem, nói nữa đi, bớt nói lại, bé mà láo
 thách thức: thách, thách đấu, dám không, ngon nhào vô, nhào vô, solo, pk, thử xem, tin tao chém không, dọa ai, không sợ, challenge
-doạ nạt ~ đánh, bắt nạt: cầm liềm, cho mày chết, nhắm bắn, doạ, dọa, doạ đánh, đe doạ, đe dọa, hăm doạ, hù doạ, hù, dọa nạt, cảnh cáo, chờ đó, đợi đấy, liệu hồn, mày xong rồi, tao đấm, no đòn, đang nhìn mày đấy, để ý đấy, chuẩn bị xử, xử, xử nó, đừng lại gần, tránh xa tao ra, động vào là chết, im lặng hoặc chết, nói nữa tao tát, chĩa súng, cầm dao, kề dao, mài dao, trợn mắt, hung dữ, threat, sát khí
+doạ nạt ~ đánh, bắt nạt: cầm liềm, cho mày chết, nhắm bắn, doạ, dọa, doạ đánh, đe doạ, đe dọa, hăm doạ, hù doạ, hù, dọa nạt, cảnh cáo, chờ đó, đợi đấy, liệu hồn, mày xong rồi, tao đấm, no đòn, đang nhìn mày đấy, để ý đấy, chuẩn bị xử, xử, xử nó, đừng lại gần, tránh xa tao ra, động vào là chết, im lặng hoặc chết, nói nữa tao tát, chĩa súng, cầm dao, kề dao, mài dao, hung dữ, threat, sát khí
 bắt nạt ~ đánh: bị xâu xé, chui háng, bị bắt nạt, ăn hiếp, ức hiếp, đè đầu cưỡi cổ, cưỡi đầu cưỡi cổ, leo lên đầu, ngồi lên đầu, đội mông lên đầu, trấn lột, bạo hành, đánh hội đồng, khống chế, bị khống chế, ép buộc, bị ép, bị ép buộc, thao túng tâm lý, bully, toxic, áp đảo
-đánh ~ đánh nhau: tát, vả, đấm, đấm phát, đá, đập, tẩn, bem, táng, đánh đập, uýnh, bị đánh, ăn đòn, ăn đấm, ăn tát, ăn vả, no đòn, đè ra đánh, vả miệng, vả cho tỉnh, tát cho tỉnh, tát lật mặt, cốc đầu, bị cốc đầu, ký đầu, phi dép, ném dép, mẹ phi dép, bóp cổ, túm cổ, túm đầu, kẹp cổ, khoá cổ, bạo lực, người yêu đánh, đấm vào mặt, đánh bạn, slap, punch
+đánh ~ đánh nhau: tát, vả, đấm, đấm phát, đá, đập, tẩn, bem, táng, đánh đập, uýnh, bị đánh, ăn đòn, ăn đấm, ăn tát, ăn vả, no đòn, đè ra đánh, vả miệng, vả cho tỉnh, tát cho tỉnh, tát lật mặt, cốc đầu, bị cốc đầu, ký đầu, phi dép, ném dép, mẹ phi dép, bóp cổ, túm cổ, túm đầu, kẹp cổ, khoá cổ, bạo lực, người yêu đánh, đấm vào mặt, đánh bạn, slap, punch, bạt tai, ăn dép, bị vả, tát lưng, đánh đòn, bị phang dép, đấm liên hoàn
 đánh nhau ~ cãi nhau: đánh lộn, đấm nhau, choảng nhau, combat, war, ẩu đả, hỗn chiến, giằng co, vật nhau, đi đánh nhau, đánh hội đồng, đấm bốc, chị em đánh nhau, mèo đánh nhau, chuẩn bị chiến, kéo quân, xông vào, bay vào, gọi hội, gọi đồng bọn, viện binh, kungfu, võ, thủ thế, fight
 cãi nhau ~ chửi, tức giận: cãi, cãi lộn, tranh cãi, tranh luận, đôi co, lời qua tiếng lại, xích mích, cãi nhau với người yêu, drama, khẩu chiến, argue
 chửi ~ mắng, tức giận: chửi bới, chửi thề, chửi tục, chửi lộn, văng tục, nói tục, quát, quát tháo, hét vào mặt, cút, cút đi, biến đi, đi chết đi, đồ tồi, ngón giữa, giơ ngón giữa, ngón tay thối, kính thưa con mẹ mày, tổ bà tụi nó, éo, đồ hư hỏng, đồ ích kỷ, đậu má, đm, vcl, swear
@@ -79,13 +79,13 @@ bí mật ~ thì thầm: giữ bí mật, đừng nói ra, đừng nói với ai
 thì thầm ~ hóng chuyện: nói nhỏ, nói nhỏ nghe nè, rỉ tai, nói xấu, nói xấu sau lưng, nói xấu tao à, xì xào, ác quỷ thì thầm, mách lẻo, whisper
 hóng chuyện ~ tò mò, nói chuyện: hàng xóm, hóng, hóng hớt, hóng drama, hóng biến, đi hóng, ngồi hóng, hóng phốt, drama, drama thối, mùi drama, phốt, bóc phốt, nhiều chuyện, tám chuyện, bà tám, buôn chuyện, buôn dưa lê, bà hàng xóm, ngồi xem kịch hay, ăn hóng chuyện, ngồi ăn hóng chuyện, ăn vặt hóng chuyện, kể nghe coi, kể tiếp đi, nghe kể tiếp đi, đọc comment dạo, chó hóng, gossip, hít drama
 tò mò ~ rình, thắc mắc: hiếu kỳ, ngó, ngó nghiêng, ló đầu, hé cửa, soi, soi mói, soi kỹ, để xem nào, nhìn kỹ, chăm chú, curious
-rình ~ lén lút: rình rập, rình mò, đi rình, nhìn lén, nhìn trộm, stalk, theo dõi, dò xét, canh chừng, xem trộm điện thoại, check điện thoại người yêu, núp, trốn, nấp, chụp lén, spy
+rình ~ lén lút: rình rập, rình mò, đi rình, nhìn lén, nhìn trộm, stalk, theo dõi, dò xét, canh chừng, xem trộm điện thoại, check điện thoại người yêu, chụp lén, spy
 lén lút: vụng trộm, giấu giếm, ăn vụng, lén, đánh lén, thậm thụt, sneaky
 nói chuyện: đọc tin nhắn, phát biểu, xin phát biểu, trò chuyện, nói chuyện đàng hoàng, nhắn tin, tâm sự, nghe tâm sự, thủ thỉ, giãi bày, trút bầu tâm sự, tán gẫu, chat, nói, talk
 nghi ngờ ~ khó tin, dò hỏi, liếc: nghi, nghi nghi, nghi vấn, hoài nghi, đáng ngờ, khả nghi, đa nghi, ngờ vực, nheo mắt, mèo nheo mắt, mùi xạo, có gì đó sai sai, trông sai sai, sus, suspicious, dò xét
 dò hỏi: tra hỏi, tra khảo, bị tra khảo, chất vấn, tra hỏi, khai mau, thẩm vấn, hỏi cung, phỏng vấn, ai nhắn đấy, ai gọi đấy, đi với ai, đi đâu đấy, mày làm gì đấy, nói thật đi, ai làm đâu, mày là ai, thằng nào đây, trả lời anh đi
 hỏi han ~ quan tâm: hỏi thăm, có chuyện gì, ổn không, ổn không đấy, khoẻ không, sao thế, dạo này sao rồi
-liếc ~ khinh thường: liếc mắt, liếc xéo, lườm, lườm nguýt, lừ mắt, nguýt, nhìn đểu, chó liếc, mèo liếc, side eye, nhìn chằm chằm, nhìn gì
+liếc ~ khinh thường: liếc mắt, liếc xéo, lườm, lườm nguýt, lừ mắt, nguýt, nhìn đểu, chó liếc, mèo liếc, side eye, nhìn gì, liếc ngang, liếc dọc, liếc nhìn, liếc háy, lườm cháy mặt, nhìn xéo, nhìn khinh, háy
 phán xét ~ chê bai: đánh giá, soi mói, nhận xét, phán, judge, tòa tuyên án, bình phẩm, soi
 gian xảo ~ lừa dối, đắc ý: gian, gian manh, mưu mô, mưu kế, âm mưu, tính kế, nham hiểm, thâm, thâm hiểm, xảo quyệt, xảo trá, đểu, đểu cáng, mặt đểu, mặt gian, ranh ma, láu cá, cáo già, cười gian, cười nham nhở, ý đồ xấu, ý đồ đen tối, tất cả đã nằm trong dự tính của tao, nằm trong dự tính, kế hoạch, thế lực ngầm, cao tay, đen tối, sly, evil
 lừa dối ~ nói dối, giả tạo: lừa, lừa đảo, bị lừa, lừa ai, lật lọng, sói đội lốt cừu, treo đầu dê bán thịt chó, camera lừa dối, tự lừa dối bản thân, tự lừa mình, đừng tự lừa dối, scam, cheat
@@ -126,7 +126,7 @@ cầu nguyện ~ tu hành, mong chờ: khấn, khấn vái, cúng, cúng bái, v
 tu hành ~ bình yên: đi tu, xuất gia, xuống tóc, nhà sư, sư thầy, thầy chùa, hoà thượng, hòa thượng, sư, chùa, phật, mô phật, a di đà phật, adidaphat, nam mô, chào kiểu nhà sư, bần tăng, thí chủ, thiện tai, thiếu lâm, tu tiên, tu tâm, giác ngộ, khai sáng, mèo đi tu, thiền, ngồi thiền, đường tăng, ăn chay, monk
 tôn giáo ~ cầu nguyện: chúa, nhân danh chúa, kinh thánh, thánh giá, lạy chúa, amen, giáo phái, trừ tà, thanh tẩy, tà ma ngoại đạo
 ma quỷ ~ sợ hãi: ma, quỷ, quỷ dữ, ác quỷ, ma nhập, quỷ ám, ma cà rồng, quỷ tha ma bắt, trừ tà, bùa ngải, bùa, halloween, tà ma ngoại đạo, ghost, kinh dị
-xấu hổ ~ bối rối: ngại, ngại quá, ngại ngùng, ngượng, ngượng ngùng, ngượng chín mặt, mắc cỡ, thẹn, thẹn thùng, e thẹn, e lệ, bẽn lẽn, rụt rè, nhút nhát, đỏ mặt, quê, quê quá, quê độ, quê xệ, nhục, nhục nhã, nhục quá, độn thổ, muốn độn thổ, mất mặt, che mặt, muối mặt, bẽ mặt, không dám nhìn, shy, embarrassed, ê mặt
+xấu hổ ~ bối rối: ngại, ngại quá, ngại ngùng, ngượng, ngượng ngùng, ngượng chín mặt, mắc cỡ, thẹn, thẹn thùng, e thẹn, e lệ, bẽn lẽn, rụt rè, nhút nhát, đỏ mặt, quê, quê quá, quê độ, quê xệ, nhục, nhục nhã, nhục quá, độn thổ, muốn độn thổ, mất mặt, muối mặt, bẽ mặt, không dám nhìn, shy, embarrassed, ê mặt
 nịnh ~ khen, làm nũng: nịnh nọt, nịnh thối, nịnh bợ, thảo mai, dạ dỗ ngọt, lấy lòng, dẻo miệng, vâng dạ, rõ thưa sếp, dỗ ngọt, bợ đỡ
 làm nũng ~ đáng yêu, giận dỗi: nũng, nũng nịu, nhõng nhẽo, mè nheo, vòi vĩnh, ăn vạ, bám người, dính như sam, người yêu bám, quấn quýt, mèo mắt to, mắt long lanh, đòi ôm, làm trò, trẻ con đòi quà
 đáng yêu: dễ thương, cute, cưng, cưng quá, cưng xỉu, cưng quá muốn bóp, đội mũ đáng yêu, nựng, nựng má, bóp má, bị nựng, xinh, xinh xắn, kawaii, ngoan, ngoan ngoãn, em bé, bé con, độc nhưng cute, nguy hiểm mà dễ thương, mặt bánh bao
@@ -144,7 +144,7 @@ tỏ tình: thổ lộ, bày tỏ, cầu hôn, em yêu anh, nói lời yêu, tô
 quyến rũ ~ dâm dê: gợi cảm, sexy, nằm quyến rũ, lả lơi, mời gọi, dụ dỗ, tư thế khó đỡ, hot, seduce
 dâm dê ~ gạ tình: dâm, mặt dâm, dê, dê già, dê xồm, biến thái, háo sắc, nứng, thứ nứng, nghĩ bậy, tâm hồn đen tối, đầu óc đen tối, bậy bạ, đen tối, sàm sỡ, 18+, damdang, gạ gẫm, dirty mind, horny, hứng, trứng, ngứa mông, mông, pervert
 gạ tình: gạ gẫm, rủ rê lên giường, cưỡng hôn, gỡ quần
-ôm ~ hôn: ôm ấp, ôm nhau, ôm chặt, ai cho ôm, ôm gấu bông, ôm cái nào, ôm một cái, hug
+ôm ~ hôn: ôm ấp, ôm nhau, ôm chặt, ai cho ôm, ôm gấu bông, ôm cái nào, ôm một cái, hug, ôm cổ, ôm ghì, ôm hôn, ôm chầm, cần được ôm
 hôn: thơm, thơm má, hôn cái coi, hun, hun cái coi, đòi hôn, cưỡng hôn, chu môi, kiss, chụt
 nhớ nhung ~ mong chờ, cô đơn: nhớ, nhớ em, nhớ anh, nhớ em nhiều, nhớ em nhìu, nhớ quá à, nhớ người yêu, nhớ người yêu cũ, nhớ nhà, nhớ mẹ, yêu xa, hoài niệm, xem lại ảnh cũ, kỷ niệm, luyến tiếc, hồi đó, miss you, chờ người yêu, chờ anh về, chờ mẹ về, xa nhà
 thất tình ~ buồn, bị cắm sừng: chia tay, bị đá, chờ ngày chia tay, tan vỡ, người yêu cũ, thấy người yêu cũ, crush có người yêu, bị từ chối, đơn phương, yêu đơn phương, friendzone, chia tay rồi, vỡ tim, tan nát, heartbreak, ex, uống cho đỡ buồn, mượn rượu giải sầu
@@ -166,7 +166,7 @@ thèm ~ ăn, ngon: thèm thuồng, chảy nước miếng, chảy dãi, liếm m
 ngon ~ khen: ngon quá, ngon vãi, ngon lành, ngon miệng, bổ dưỡng, thưởng thức, delicious, yummy
 chán ăn: khó ăn, nuốt không nổi, không muốn ăn, bỏ ăn, không ngon, ráng ăn, bị ép ăn, dở
 giảm cân ~ béo, tập thể dục: ăn kiêng, eat clean, ăn rau, giảm cân ăn rau, lại rau à, mai giảm cân, ăn kiêng thất bại, giảm béo, giữ dáng, ăn chay, diet
-béo: chật quá, mập, mập mạp, mũm mĩm, béo ú, béo phì, tăng cân, lên cân, bụng mỡ, bụng to, chubby, mập là mập, mèo béo, mèo mập, tròn vo, mặt to, mỡ, fat
+béo: chật quá, mập, mập mạp, mũm mĩm, béo ú, béo phì, tăng cân, lên cân, chubby, mập là mập, mèo béo, mèo mập, tròn vo, mỡ, fat, mập ú, ú, ú nu, ú nần, béo mập, béo tròn, tròn quay, tròn ủm, phì, phát phì, heo mập
 tập thể dục: tập gym, gym, thể dục, tập luyện, tập yoga, yoga, lười tập, vươn vai, thể thao, chạy bộ, workout, exercise
 nghèo ~ tiền bạc, tiết kiệm: hết tiền, cháy túi, ví rỗng, viêm màng túi, sạch túi, rách, không một xu, không có tiền, túng thiếu, nghèo khổ, nghèo rớt mồng tơi, khố rách áo ôm, mùi nghèo, cuối tháng, hết lương, ăn mì cả tuần, hết tiền mua kem, bị vặt tiền, giỗ ví, broke, poor, lúa, rỗng túi
 tiết kiệm: keo kiệt, ki bo, bủn xỉn, kẹt xỉ, tính toán chi li, hà tiện
@@ -192,9 +192,9 @@ ngộ ra ~ khen: vỡ lẽ, giác ngộ, à thì ra, ờ ha, hiểu ra, khai sá
 từ chối ~ phản đối: từ chối thẳng thừng, vui vẻ từ chối, không, không đời nào, không đồng ý, tao không đồng ý, thôi khỏi, thôi, thôi thôi, miễn, không chịu, không được, không được đâu, hong được đâu, khum, còn lâu, đừng hòng, không thích, bị từ chối, đẩy ra, no, nope, reject
 phản đối ~ ngăn cản: không đồng ý, tao không đồng ý, phản bác, phản biện, không chấp nhận, không chấp nhận được, biểu tình, disagree, phản kháng, chống cự, vùng vẫy
 ngăn cản ~ từ chối: cấm, cấm đụng, dừng lại, dừng, stop, khoan, khoan đã, khoan đã nào, từ từ đã, can ngăn, chặn, đừng, đừng mà, cản, đừng có giỡn, đủ rồi, bị cấm túc
-đồng ý: ok, oke, okie, ừ, ờ, ờm, vâng, dạ, tuân lệnh, duyệt, đồng tình, chấp nhận, chấp nhận đi, chốt, gật đầu, nhất trí, tán thành, giơ tay, biểu quyết, chuẩn, chuẩn luôn, đúng, đúng rồi, agree, yes, rõ thưa sếp, để tao lo
+đồng ý: ok, oke, okie, ừ, ờ, ờm, vâng, dạ, tuân lệnh, duyệt, đồng tình, chấp nhận, chấp nhận đi, chốt, gật đầu, nhất trí, tán thành, biểu quyết, chuẩn, chuẩn luôn, đúng, đúng rồi, agree, yes, rõ thưa sếp, để tao lo
 xua đuổi ~ chửi, từ chối: đuổi, đuổi đi, cút, cút đi, biến, biến đi, tránh ra, đi ra, lối này, tránh xa tao ra, đừng lại gần, phắn, lượn, né, get out
-bỏ chạy ~ sợ hãi: chạy, chạy trốn, chạy mất, chạy mất dép, chuồn, chuồn lẹ, tẩu thoát, đi trốn, trốn, trốn thoát, trốn việc, trốn nợ, né, né tránh, lặn, lặn mất tăm, run away
+bỏ chạy ~ sợ hãi: chạy, chạy trốn, chạy mất, chạy mất dép, chuồn, chuồn lẹ, tẩu thoát, đi trốn, trốn thoát, trốn việc, trốn nợ, né, né tránh, lặn, lặn mất tăm, run away, cao chạy xa bay, phóng đi, co giò chạy, vắt chân lên cổ
 chào hỏi: chào, xin chào, chào bạn, hello, hi, hế lô, giơ tay chào, vẫy tay, chào ngày mới, chào buổi sáng, buổi sáng, mèo chào, tôi nè, có mặt, điểm danh, giới thiệu bạn, chào mừng, mời vào, thân thiện, good morning
 tạm biệt: bye, bái bai, bai bai, chào tạm biệt, hẹn gặp lại, đi đây, goodbye, chia xa
 chào cờ ~ nghiêm túc: chào đảng, chào nghiêm, đứng nghiêm, nghiêm trang, đồng chí, ánh sáng của đảng, bò đỏ, quân đội, báo cáo, chính trị, kính trọng, salute, tuân lệnh
@@ -220,10 +220,51 @@ mưa ngập: mưa, ngập lụt, ngập, ngập nước, hà nội ngập, lội
 âm nhạc: hát, ca hát, nhảy, nhảy múa, múa, hát karaoke, karaoke, rapper, bắn rap, ban nhạc, bìa album, đánh đàn, đánh piano, rap diss, boogie woogie, music, dance
 trưởng thành ~ mệt mỏi: người lớn, người trưởng thành, đàn ông trưởng thành, trải đời, đời chìm nổi, cuộc đời, từng trải, adulting
 già: bà già, ông già, bà già gân, bà cụ non, lớn tuổi, già rồi, old
-gầy: gầy gò, gầy nhom, gầy guộc, gầy trơ xương, ốm nhom, ốm nhách, da bọc xương, skinny
-cơ bắp ~ tập thể dục: vạm vỡ, lực lưỡng, cuồn cuộn, sáu múi, 6 múi, đô con, to con, muscular
+gầy: gầy gò, gầy nhom, gầy guộc, gầy trơ xương, ốm nhom, ốm nhách, da bọc xương, skinny, gầy còi, còi, còi cọc, ốm o, gầy yếu, gầy như que củi
+cơ bắp ~ tập thể dục: vạm vỡ, lực lưỡng, cuồn cuộn, sáu múi, 6 múi, đô con, to con, muscular, lực sĩ, bắp tay, khoe cơ bắp, body
 hói: hói đầu, đầu hói, trọc, đầu trọc, trọc lóc, trọc đầu, bald
-lùn: lùn tịt, nấm lùn, thấp bé, chân ngắn
+lùn: lùn tịt, nấm lùn, thấp bé, chân ngắn, nhỏ con, bé tí, nhỏ xíu, bé xíu, một mẩu
+cao: cao kều, cao ngồng, cao lêu nghêu, chân dài, tall
+bụng bự ~ béo: bụng to, bụng phệ, bụng mỡ, bụng bia, to bụng, béo bụng, khoe bụng, mỡ bụng
+mặt to ~ béo: mặt bự, mặt tròn, má phính, má bánh bao, mặt bánh bao, mặt mâm, mặt béo
+đầu to: đầu bự, to đầu
+mắt to: mắt tròn, mắt tròn xoe, mắt to tròn, mắt long lanh, mắt lồi, tròn mắt, to mắt, big eyes
+mắt nhỏ: mắt hí, mắt ti hí, ti hí, híp mắt, mắt híp, nheo mắt
+xấu ~ chê bai: xấu xí, xấu quá, xấu điên, xấu lạ, xấu trai, xấu gái, mặt xấu, làm mặt xấu, chụp xấu, ảnh dìm, ugly
+mặt lem: lem luốc, lem nhem, mặt lem nhem, mặt dơ, mặt bẩn
+sún răng ~ nhe răng: sún, mất răng, cười sún răng, răng sún
+nhe răng: khoe răng, hở răng, cười hở răng, cười nhe răng, nhe nanh, nhe răng nanh, răng nanh, răng người, răng giả
+cắn: đớp, táp, ngoạm, gặm, nhai, cắn xé, cắn yêu, cắn nhau, bite
+liếm ~ lè lưỡi: liếm tay, liếm mép, liếm môi, lick
+lè lưỡi: thè lưỡi, le lưỡi, lêu lêu, mệt lè lưỡi, làm mặt quỷ
+há mồm: há miệng, há mỏ, há hốc, há hốc mồm, há to mồm, ngủ há mồm, ngoác mồm, mồm to
+trợn mắt ~ bất ngờ: trố mắt, trợn tròn mắt, trợn trừng, mở to mắt, tròn mắt, mắt trợn, trừng mắt
+nhìn chằm chằm ~ liếc: nhìn chăm chú, nhìn trân trân, nhìn không chớp mắt, nhìn thẳng, nhìn chòng chọc, stare
+nghiêng đầu: ngoẹo đầu, nghẹo đầu, vẹo đầu, quẹo đầu, nghiêng cổ, mèo nghiêng đầu
+cau mày ~ khó chịu: nhíu mày, nhăn mày, chau mày, nhăn mặt, nhăn nhó, cau có
+cúi đầu: cúi mặt, cúi gằm, cúi gằm mặt, gục đầu, gục mặt
+ngước nhìn: nhìn lên, ngước lên, ngước mắt, ngước mặt, ngửa mặt, ngửa cổ
+quay lại nhìn: quay đầu lại, quay lại, ngoái nhìn, ngoái lại, ngoái đầu
+quay mặt đi ~ giận dỗi: quay lưng, ngoảnh mặt, quay đi, ngoảnh đi
+che mặt: bịt mắt, che mắt, ôm mặt, úp mặt, bịt mặt, giấu mặt, ôm mặt khóc, lấy tay che mặt
+ôm đầu: vò đầu, vò đầu bứt tai, bứt tóc, ôm đầu gào thét
+giơ tay ~ chào hỏi: vẫy tay, giơ hai tay, giơ tay lên, giơ tay chào, giơ tay phát biểu, phát biểu, xung phong
+giơ ngón cái ~ đồng ý, khen: like, thả like, bật ngón cái, ngón cái, thumbs up
+giơ ngón giữa ~ chửi: ngón giữa, ngón tay thối, middle finger, fuck you
+chỉ tay: chỉ trỏ, chỉ vào mặt, chỉ mặt, pointing
+khoanh tay ~ chống nạnh: khoanh tay trước ngực
+chống nạnh: đứng chống nạnh, tay chống nạnh
+nằm: nằm dài, nằm ườn, nằm bẹp, nằm ngửa, nằm sấp, nằm nghiêng, nằm ngang, nằm im, nằm ì, nằm lì, nằm co, nằm khóc, nằm vật vạ, nằm vật ra, nằm lăn ra, nằm một đống, nằm rạp
+ngồi: ngồi bệt, ngồi im, ngồi xổm, ngồi thu lu, ngồi bó gối, ngồi co ro, ngồi chồm hổm
+đứng hai chân: đứng bằng hai chân, đứng thẳng, đứng như người
+trốn ~ bỏ chạy, rình: núp, nấp, ẩn nấp, nép, đứng nép, núp sau tường, nép sau cửa, nép vào góc, trốn trong góc, hide
+bế: ẵm, bế ẵm, bồng, xách nách, bị xách nách, nhấc lên
+đè ~ bắt nạt: đè đầu, ấn đầu, đè bẹp, đè lên, cưỡi lưng, dìm đầu
+bóp cổ ~ đánh: siết cổ, kẹp cổ, khoá cổ, túm cổ
+bắn súng ~ doạ nạt: bắn, súng, cầm súng, chĩa súng, xả súng, nổ súng, ngắm bắn, nhắm bắn, vác súng, gun
+cầm dao ~ doạ nạt: dao, kề dao, mài dao, giấu dao, ôm dao, vung dao, knife
+ngoáy mũi: móc mũi, cạy mũi, ngoáy lỗ mũi
+gãi: gãi ngứa, gãi đầu, ngứa, ngứa ngáy
 trẻ con: em bé, trẻ em, con nít, bé gái, trẻ con đòi quà, trẻ trâu, baby, nhóc
 mèo: con mèo, mèo con, mèo cam, mèo đen, mèo trắng, mèo mặt người, cat, hoàng thượng, sen, boss mèo
 chó: con chó, cún, cún con, corgi, shiba, doge, cheems, chihuahua, chó ta, chó vàng, chó đen, chó corgi, chó shiba, gâu gâu, sủa, dog
@@ -233,8 +274,8 @@ chó: con chó, cún, cún con, corgi, shiba, doge, cheems, chihuahua, chó ta, 
 IGNORE = """
 đánh muỗi, mẹ kiếp, không vui không buồn, đá bóng, bóng đá, đánh răng, chó mèo, hai con chó, mèo tom, tom và jerry, mèo khủng long,
 mèo máy xay, mèo ngồi bàn, mèo hoodie, bò ơi, trâu ăn cỏ, giật điện, điện giật, ổ điện, bay, chó mặt người, gấu mèo, đồ tồi tệ, bạn ơi,
-nhìn sát, dí sát mặt, đêm nay, ngồi ngoan, chị ơi, tiếng anh bồi, phim cũ, bản đồ, ngón tay, máy xay sinh tố, địa danh, đi bơi,
-thầy hư, tắm sông, để tao xem, ăn thử chưa, ăn cỏ, ăn hành, ăn dép, đi xe buýt, không phải, tóc mái ngố, tính tình, chào hàng,
+nhìn sát, dí sát mặt, nằm trong dự tính, nói xấu, xấu tính, ý đồ xấu, xấu hổ vì bạn, bắn tim, bắn rap, ôm bụng, đi guốc trong bụng, cắn răng chịu đựng, đêm nay, ngồi ngoan, chị ơi, tiếng anh bồi, phim cũ, bản đồ, ngón tay, máy xay sinh tố, địa danh, đi bơi,
+thầy hư, tắm sông, để tao xem, ăn thử chưa, ăn cỏ, ăn hành, đi xe buýt, không phải, tóc mái ngố, tính tình, chào hàng,
 bồ câu, chú thuật hồi chiến, đàm phán, sư tử, không ăn thua, yêu thương bạo lực, nằm im, lịch sự trước, xay mê, úm ba la, phá cách,
-đổi không, tát lưng, căng mắt đọc, nói lái, khua tay múa chân, trời phật ơi, bà hội đồng
+đổi không, căng mắt đọc, nói lái, khua tay múa chân, trời phật ơi, bà hội đồng
 """

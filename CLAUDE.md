@@ -105,12 +105,14 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 - `original_name` (tên file gốc) thường chứa gợi ý nội dung – đọc nó khi gắn tag.
 
 ## Xếp hạng kết quả (`app/ranking.py`)
-- DB chỉ lọc thô ảnh có ít nhất một từ hoặc nằm trong `NEAREST` ảnh gần nghĩa nhất; lọc thật và thứ tự do `ranking.search` làm, giống nhau ở SQLite và Postgres.
+- DB chỉ lọc thô ảnh có ít nhất một từ, một cụm đồng nghĩa trong bảng nghĩa, hoặc nằm trong `NEAREST` ảnh gần nghĩa nhất; lọc thật và thứ tự do `ranking.search` làm, giống nhau ở SQLite và Postgres.
 - Câu tìm được tách thành các ý (`semantic.Table.units`), bỏ từ đệm (`FILLER`): "con mèo đang ngủ" → mèo + ngủ.
   Khớp chặt: đủ mọi ý, đúng dấu, các từ của một ý nằm liền nhau. Khớp lỏng (rải rác, sai dấu, mới gõ nửa từ) chỉ dùng khi quá ít ảnh khớp chặt (`FEW`).
 - Con vật (`SUBJECTS`) chỉ là điều kiện có/không, thứ tự do các ý còn lại quyết định.
 - **Sửa thuật toán hay bảng nghĩa thì chạy `.venv/bin/python -m tools.search_eval` trước và sau** (`-v` xem từng câu), điểm không được giảm.
-  Xoá ảnh có trong `JUDGED` thì sửa lại đáp án ở đó.
+  Xoá ảnh có trong `JUDGED`, `SHORT` thì sửa lại đáp án ở đó.
+- Người dùng chủ yếu tìm 1-2 từ về cảm xúc, hành động, ngoại hình: ưu tiên nhóm câu này (`SHORT`) hơn câu dài. Mỗi hành động, nét ngoại hình là một nhóm riêng
+  trong `app/meanings.py`, đừng gộp vào nhóm cảm xúc ("trợn mắt" không phải "doạ nạt").
 - Điểm cao: trùng khít tag cảm xúc/tag thủ công, có trong tiêu đề, từ khóa đứng **đầu** `keywords_vi`, đúng dấu, các từ liền cụm.
   Điểm thấp: chỉ nhắc trong mô tả/`use_cases`, hoặc nằm trong từ ghép khác nghĩa ("buồn" trong "buồn ngủ", theo `meanings.py`).
 - Vì vậy khi gắn tag, thứ tự `keywords_vi` và từ trong `title`, `emotions` quyết định ảnh đứng ở đâu.

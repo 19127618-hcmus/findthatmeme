@@ -42,6 +42,11 @@ class Table:
         self.folded: dict[tuple, set[str]] = {}     # cho câu tìm gõ không dấu
         for term, groups in self.terms.items():
             self.folded.setdefault(tuple(fold(" ".join(term)).split()), set()).update(groups)
+        self.plain = {t: g for t, g in self.folded.items() if len(t) > 1} | self.terms
+        self.members: dict[str, set[tuple]] = {}    # nhóm -> các cụm đã bỏ dấu
+        for term, groups in self.folded.items():
+            for g in groups:
+                self.members.setdefault(g, set()).add(term)
 
     def split(self, toks: tuple, terms: dict | None = None) -> tuple[list[tuple[tuple, set[str]]], list[str]]:
         """Tách theo cụm dài nhất trước. Trả về ([(cụm, nhóm)], [từ không có trong bảng])."""
@@ -68,10 +73,9 @@ class Table:
     def units(self, toks: tuple) -> list[tuple[tuple, set[str]]]:
         """Câu tìm -> [(cụm, nhóm nghĩa)], bỏ từ đệm. Từ không có trong bảng thành một ý riêng với nhóm rỗng.
         "con mèo đang ngủ" -> mèo, ngủ; "ngại quá" -> ngại; nhưng "bị đánh" giữ nguyên vì khác nghĩa với "đánh"."""
-        plain = fold(" ".join(toks)) == " ".join(toks)
         terms = self.terms
-        if plain and not any(g for _, g in self.split(toks)[0]):  # gõ không dấu
-            terms = self.folded
+        if fold(" ".join(toks)) == " ".join(toks):  # gõ không dấu; "khoe rang" là "khoe răng" dù "khoe" tự nó đã có nghĩa
+            terms = self.plain if any(g for _, g in self.split(toks)[0]) else self.folded
         out, i = [], 0
         while i < len(toks):
             for n in range(min(self.max_len, len(toks) - i), 0, -1):
@@ -91,6 +95,11 @@ class Table:
 
     def related(self, mine: set[str]) -> set[str]:
         return mine.union(*(self.near[g] for g in mine))
+
+    def synonyms(self, toks: tuple) -> set[tuple]:
+        """Các cụm (đã bỏ dấu) cùng nhóm hoặc nhóm lân cận với câu tìm, để DB lọc thô khỏi bỏ sót ảnh chỉ mang từ đồng nghĩa."""
+        groups = set().union(*(g for _, g in self.units(toks)))
+        return set().union(*(self.members.get(g, ()) for g in self.related(groups)))
 
     def expand(self, groups) -> dict[str, float]:
         out = {n: NEIGHBOR for g in groups for n in self.near[g]}
