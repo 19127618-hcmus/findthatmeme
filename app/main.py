@@ -93,9 +93,9 @@ def require_admin(user=Depends(current_user)) -> dict:
 
 
 def visible_sql(user: dict | None) -> tuple[str, list]:
-    """Admin thấy tất cả. Công khai = đã duyệt VÀ đã có tag (status done).
+    """Admin thấy tất cả. Công khai = đã duyệt, kể cả ảnh chưa có nhãn.
     User thấy ảnh công khai + ảnh của chính mình (để theo dõi ảnh đang chờ)."""
-    public = "(m.approved = 1 AND m.status = 'done')"
+    public = "m.approved = 1"
     if user and user["role"] == "admin":
         return "1=1", []
     if user:
@@ -285,36 +285,27 @@ def public_config():
 # ---------- Đăng ảnh ----------
 
 @app.post("/api/memes")
-def upload(files: list[UploadFile], force: bool = Form(False), poster: UploadFile | None = None, user=Depends(require_user)):
-    """force=True: người dùng đã xác nhận ảnh "nghi trùng" không phải trùng (vẫn ghi vào sổ trùng để admin xem lại).
-    Trùng y hệt thì luôn chặn. Ảnh mới ở trạng thái "review" cho đến khi Claude phân tích ở máy local.
+def upload(files: list[UploadFile], force: bool = Form(False), poster: UploadFile | None = None, user=Depends(require_admin)):
+    """Chỉ admin đăng được, nên ảnh không cần duyệt. force=True: người dùng đã xác nhận ảnh "nghi trùng" không phải trùng (vẫn ghi vào sổ trùng để admin xem lại).
+    Trùng y hệt thì luôn chặn. Ảnh mới hiện công khai ngay, ở trạng thái "review" cho đến khi Claude gắn nhãn và vector ở máy local.
     Video gửi từng cái một, kèm poster = ảnh khung hình chính giữa do trình duyệt chụp (Vercel không có ffmpeg)."""
     if len(files) > MAX_FILES_PER_UPLOAD:
         raise HTTPException(400, f"Tối đa {MAX_FILES_PER_UPLOAD} ảnh mỗi lần")
-    approved = 1 if user["role"] == "admin" else 0
-    if not approved:
-        with lock:
-            pending = conn.execute("SELECT COUNT(*) n FROM memes WHERE uploaded_by=? AND approved=0", (user["id"],)).fetchone()["n"]
-        if pending + len(files) > auth.MAX_PENDING:
-            raise HTTPException(429, f"Bạn đang có {pending} ảnh chờ duyệt, chờ admin duyệt bớt rồi đăng tiếp")
     if poster and len(files) > 1:
         raise HTTPException(400, "Mỗi lần chỉ đăng được một video")
-    return [_upload_one(f, force, approved, user, poster) for f in files]
+    return [_upload_one(f, force, user, poster) for f in files]
 
 
-def _brief(meme_id: int, user: dict) -> dict:
-    """Thông tin tối thiểu về ảnh trùng. Ảnh người này chưa được xem (chờ duyệt, của người khác) thì không kèm URL."""
+def _brief(meme_id: int) -> dict:
+    """Thông tin tối thiểu về ảnh trùng. Chỉ trả cho admin: có cả ảnh chưa công khai."""
     r = db.row_to_dict(conn.execute("SELECT * FROM memes WHERE id=?", (meme_id,)).fetchone())
-    public = r["approved"] and r["status"] == "done"
-    seen = public or user["role"] == "admin" or r["uploaded_by"] == user["id"]
-    return {"id": r["id"], "url": r["url"] if seen else None, "thumb": r["thumb"] if seen else None, "duration": r["duration"], "approved": r["approved"],
-            "title": r["title"] if public else "(ảnh đang chờ duyệt)"}
+    return {k: r[k] for k in ("id", "url", "thumb", "duration", "approved", "title")}
 
 
 MAX_POSTER = 1024 * 1024
 
 
-def _upload_one(f: UploadFile, force: bool, approved: int, user: dict, poster: UploadFile | None) -> dict:
+def _upload_one(f: UploadFile, force: bool, user: dict, poster: UploadFile | None) -> dict:
     from PIL.Image import DecompressionBombError
 
     from . import imghash
@@ -330,8 +321,6 @@ def _upload_one(f: UploadFile, force: bool, approved: int, user: dict, poster: U
         return {"name": f.filename, "error": f"File quá lớn (>{config.MAX_BYTES // 1024 // 1024}MB)"}
     name = re.sub(r"[\x00-\x1f\x7f]", "", f.filename)[-200:]
     with lock:
-        if user["role"] != "admin" and not auth.allow(conn, "upload", user["id"]):
-            return {"name": f.filename, "error": "Bạn đăng quá nhiều ảnh, thử lại sau một giờ"}
         try:
             dup = db.find_duplicates(conn, data, cover)
         except mp4.VideoError as e:
@@ -340,14 +329,14 @@ def _upload_one(f: UploadFile, force: bool, approved: int, user: dict, poster: U
             return {"name": f.filename, "error": "File ảnh bị hỏng hoặc không đọc được"}
         if not dup["exact"] and dup["similar"] and not force:
             return {"name": f.filename, "duplicate": "similar", "matches": [
-                {"distance": d, "level": imghash.level(d), "meme": _brief(i, user)} for i, d in dup["similar"]]}
+                {"distance": d, "level": imghash.level(d), "meme": _brief(i)} for i, d in dup["similar"]]}
         if not dup["exact"]:
             try:
-                meme_id = db.add_meme(conn, dup, name, approved, user["id"])
+                meme_id = db.add_meme(conn, dup, name, 1, user["id"])
             except sqlite3.IntegrityError:  # hai người đăng cùng một ảnh cùng lúc
                 dup["exact"] = conn.execute("SELECT id FROM memes WHERE sha256=?", (dup["sha256"],)).fetchone()["id"]
         if dup["exact"]:
-            return {"name": f.filename, "duplicate": "exact", "matches": [{"distance": 0, "meme": _brief(dup["exact"], user)}]}
+            return {"name": f.filename, "duplicate": "exact", "matches": [{"distance": 0, "meme": _brief(dup["exact"])}]}
     return {"name": f.filename, "meme": load_meme(meme_id, user)}
 
 
@@ -410,14 +399,14 @@ def search(request: Request, response: Response, q: str = "", category: str = ""
 
 def latest(where: str, params: list, limit: int, offset: int = 0, user: dict | None = None, hot: bool = True,
            tag: str = "") -> list[dict]:
-    """Không có câu tìm: ảnh người xem hay dùng, rồi ảnh mọi người hay dùng (db.hot_sql), rồi mới nhất trước; ảnh chưa có tag xuống cuối.
+    """Không có câu tìm: ảnh người xem hay dùng, rồi ảnh mọi người hay dùng (db.hot_sql), rồi mới nhất trước.
     Đang xem một tag thì ảnh có trọng số cao nhất của tag đó đứng trước hết."""
     weight = "(SELECT weight FROM meme_tags WHERE meme_id = m.id AND tag = ?) DESC, " if tag else ""
     hot_query, hot_params = db.hot_sql(user, where if hot else "1=0", params if hot else [])
     with lock:
         rows = conn.execute(f"SELECT {db.CARD_COLUMNS}, {db.saved_sql(user)}, h.own, h.total FROM memes m "
                             f"LEFT JOIN ({hot_query}) h ON h.meme_id = m.id WHERE {where} "
-                            f"ORDER BY {weight}COALESCE(h.own, 0) DESC, COALESCE(h.total, 0) DESC, (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?",
+                            f"ORDER BY {weight}COALESCE(h.own, 0) DESC, COALESCE(h.total, 0) DESC, m.id DESC LIMIT ? OFFSET ?",
                             [*hot_params, *params, *([tag] if tag else []), limit, offset]).fetchall()
     return [db.card(db.row_to_dict(r) | {"hot": "own" if r["own"] else "all" if r["total"] else None}) for r in rows]
 
@@ -531,7 +520,7 @@ class LabelsIn(BaseModel):
 
 @app.put("/api/memes/{meme_id}/labels")
 def set_labels(meme_id: UrlId, body: LabelsIn, user=Depends(require_admin)):
-    """Admin sửa tay toàn bộ nhãn. Ảnh chưa phân tích được coi là đã có dữ liệu (Claude sẽ bỏ qua)."""
+    """Admin sửa tay toàn bộ nhãn. Ảnh chưa phân tích vẫn nằm trong hàng chờ để Claude bổ sung."""
     labels = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump().items()}
     with lock:
         row = conn.execute("SELECT language FROM memes WHERE id=?", (meme_id,)).fetchone()
@@ -549,9 +538,9 @@ def set_labels(meme_id: UrlId, body: LabelsIn, user=Depends(require_admin)):
 
 @app.post("/api/memes/{meme_id}/reanalyze")
 def reanalyze(meme_id: UrlId, user=Depends(require_admin)):
-    """Đưa ảnh về hàng chờ để lần chạy local sau Claude phân tích lại."""
+    """Đưa ảnh về hàng chờ để lần chạy local sau Claude phân tích lại từ đầu (verified_at có giá trị, xem db.save_analysis)."""
     with lock:
-        conn.execute("UPDATE memes SET status='review', verified=0, verified_at=NULL WHERE id=?", (meme_id,))
+        conn.execute("UPDATE memes SET status='review', verified=0, verified_at=COALESCE(verified_at, datetime('now')) WHERE id=?", (meme_id,))
         conn.commit()
     return load_meme(meme_id, user)
 

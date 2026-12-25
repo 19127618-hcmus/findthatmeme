@@ -1,7 +1,7 @@
 """Tài khoản người dùng + phiên đăng nhập (cookie). Vai trò: admin | user.
 
 - Khách (chưa đăng nhập): xem, tìm kiếm, copy ảnh.
-- user: + lưu ảnh, đăng ảnh (ảnh chờ admin duyệt mới hiện công khai), xoá ảnh chờ duyệt của chính mình.
+- user: + lưu ảnh, rút lại ảnh chờ duyệt mình đã đăng từ trước. Chỉ admin đăng được ảnh mới.
 - admin: + duyệt/từ chối, sửa tag, yêu cầu gắn tag lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào,
   tạo/xoá tài khoản thành viên và đặt lại mật khẩu cho họ. Admin chỉ tạo được từ terminal (tools/users.py).
 """
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS login_fails (          -- mọi lượt bị giới hạn (đăng nhập, đăng ký, đăng ảnh...), xem allow(); lưu trong DB vì trên Vercel mỗi request có thể vào máy chủ khác nhau
+CREATE TABLE IF NOT EXISTS login_fails (          -- mọi lượt bị giới hạn (đăng nhập, đăng ký...), xem allow(); lưu trong DB vì trên Vercel mỗi request có thể vào máy chủ khác nhau
     key TEXT NOT NULL,
     at  INTEGER NOT NULL
 );
@@ -146,11 +146,9 @@ LIMITS = {
     "password": (10, 900),          # đổi mật khẩu, mỗi tài khoản
     "register-try": (30, HOUR),     # mỗi IP, tính cả lần lỗi: chống dò xem tên nào đã có
     "register": (5, HOUR),          # mỗi IP, tài khoản tạo thành công
-    "upload": (60, HOUR),           # ảnh mỗi thành viên
     "use": (1, HOUR),               # mỗi IP + ảnh, lượt dùng của khách: chống một người bấm nhiều để đẩy ảnh lên đầu
     "model": (120, 900),            # mỗi IP, câu tìm mới phải chạy model
 }
-MAX_PENDING = 100                   # ảnh chờ duyệt của mỗi thành viên
 
 
 def allow(conn, what: str, who) -> bool:

@@ -508,7 +508,7 @@ async function loadMe() {
          <button class="item" id="passBtn">${ic("key")}Đổi mật khẩu</button>
          <button class="item" id="logoutBtn">${ic("out")}Đăng xuất</button></div>`
     : `<button class="btn primary" id="loginBtn">Đăng nhập</button>`;
-  $("#uploadBtn").style.display = "none";  // tạm ẩn nút tải lên; mở lại: me ? "" : "none"
+  $("#uploadBtn").style.display = isAdmin() ? "" : "none";  // API cũng chỉ nhận ảnh từ admin
   if (!isAdmin()) state.review = "";
   if (!me) state.mine = state.saved = "";
   $("#loginBtn") && ($("#loginBtn").onclick = () => showLogin());
@@ -572,7 +572,7 @@ function showLogin(mode = "login") {
   d.innerHTML = `<form id="authForm" class="pad">
     <button class="btn round corner" type="button" id="close" aria-label="Đóng">${ic("x")}</button>
     <div class="hello"><img src="/logo.svg?v=2" alt="" width="56" height="56"><h2>${reg ? "Tạo tài khoản" : "Đăng nhập"}</h2>
-      <div class="muted">${reg ? "Để lưu ảnh yêu thích và góp meme vào kho. Ảnh bạn đăng sẽ hiện công khai sau khi admin duyệt." : "Lưu ảnh yêu thích, đăng ảnh và theo dõi ảnh đang chờ duyệt."}</div></div>
+      <div class="muted">${reg ? "Để lưu ảnh yêu thích và xem lại trên mọi thiết bị." : "Để lưu và xem lại ảnh yêu thích."}</div></div>
     ${allowRegister ? `<div class="seg"><button type="button" data-mode="login" aria-pressed="${!reg}" class="${reg ? "" : "on"}">Đăng nhập</button>
       <button type="button" data-mode="register" aria-pressed="${reg}" class="${reg ? "on" : ""}">Tạo tài khoản</button></div>` : ""}
     ${nameField(reg)}${passField(reg)}
@@ -1003,7 +1003,7 @@ function card(m, first) {
   const dims = m.width && m.height ? ` width="${m.width}" height="${m.height}"` : "";
   const kind = fileKind(m.url), copy = kind?.title ?? "Copy ảnh (dán vào Messenger, Zalo…)";
   return `<div class="card" data-id="${m.id}">${badge}${m.duration ? `<span class="badge len">${ic("play")}${clock(m.duration)}</span>` : isStill(m) ? `<span class="badge len">${ic("play")}GIF</span>` : ""}
-    <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa phân tích")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(gridSrc(m))}" ${m.duration ? "" : `data-full="${isStill(m) ? esc(m.thumb) + " " : ""}${esc(m.url)}"`}${dims} alt=""></button>
+    <button class="thumb"${m.width && m.height ? ` style="aspect-ratio:${+m.width}/${+m.height}"` : ""} aria-label="Xem ${m.duration ? "video " : ""}${esc(m.title || "ảnh chưa có nhãn")}"><img ${first ? `fetchpriority="high"` : `loading="lazy"`} decoding="async" ${first || !holding ? "" : "data-"}src="${esc(gridSrc(m))}" ${m.duration ? "" : `data-full="${isStill(m) ? esc(m.thumb) + " " : ""}${esc(m.url)}"`}${dims} alt=""></button>
     ${saveBtn(m, "savebtn")}
     <button class="btn primary copybtn" data-f="${esc(m.url)}" title="${copy}" aria-label="${copy}">${ic(kind?.how ?? "copy")}</button></div>`;
 }
@@ -1246,7 +1246,7 @@ async function openDetail(id) {
   const kind = fileKind(m.url), d = $("#dlg"), admin = isAdmin(), ownPending = me && !m.approved && m.uploaded_by === me.id;
   const statusLine = !m.approved
     ? `<span class="warn">Chờ admin duyệt${m.uploader ? ` · đăng bởi ${esc(m.uploader)}` : ""}</span>`
-    : !admin ? "" : m.status !== "done" ? "Chưa phân tích, khách chưa thấy ảnh này"
+    : !admin ? "" : m.status !== "done" ? (m.title ? "Đã có nhãn, chờ Claude bổ sung" : "Chưa có nhãn, chờ Claude phân tích")
     : !m.verified ? "Nhãn do admin nhập tay"
     : `<span class="ok">Claude đã phân tích${m.verified_at ? ` (${esc(m.verified_at)} UTC)` : ""}</span>`;
   // Giữ đúng chỗ và lót ảnh thu nhỏ (đã có sẵn từ lưới) trong lúc ảnh gốc đang tải
@@ -1255,10 +1255,10 @@ async function openDetail(id) {
   if (!d.open) d.className = from ? "morph" : "";
   d.dataset.id = id;
   d.innerHTML = `<div class="detail ${shapeOf(m)}"${size ? ` style="--w:${m.width};--h:${m.height}"` : ""}>
-    <div class="shot">${m.duration ? `<video src="${esc(m.url)}" poster="${esc(m.thumb)}"${size} controls autoplay loop playsinline aria-label="${esc(m.title || "Video chưa phân tích")}"></video>`
-      : `<img src="${esc(m.url)}"${size} alt="${esc(m.title || "Ảnh chưa phân tích")}">`}</div>
+    <div class="shot">${m.duration ? `<video src="${esc(m.url)}" poster="${esc(m.thumb)}"${size} controls autoplay loop playsinline aria-label="${esc(m.title || "Video chưa có nhãn")}"></video>`
+      : `<img src="${esc(m.url)}"${size} alt="${esc(m.title || "Ảnh chưa có nhãn")}">`}</div>
     <div class="info">
-      <div class="dhead"><h2>${esc(m.title || "(chưa phân tích)")}</h2>
+      <div class="dhead"><h2>${esc(m.title || "(chưa có nhãn)")}</h2>
         <button class="btn round" id="close" aria-label="Đóng">${ic("x")}</button></div>
       <div class="about"><div class="status">${statusLine}${admin && m.nsfw ? ` · <b class="danger">NSFW</b>` : ""}</div>
       <div class="desc">${esc(m.description || m.error || "")}</div>
@@ -1294,7 +1294,7 @@ async function openDetail(id) {
   $("#copyLink")?.addEventListener("click", async e => { if (await copyLink(id, e.currentTarget, kind)) countUse(id); });
   d.querySelector("[data-save]").onclick = e => toggleSave(e.currentTarget);
   const refresh = () => { load(); loadCats(); };
-  if ($("#approve")) $("#approve").onclick = async () => { await api(`/api/memes/${id}/approve`, { method: "POST" }); toast(m.status === "done" ? "Đã duyệt, ảnh đã hiện công khai" : "Đã duyệt, ảnh sẽ hiện công khai sau khi được phân tích"); d.close(); refresh(); };
+  if ($("#approve")) $("#approve").onclick = async () => { await api(`/api/memes/${id}/approve`, { method: "POST" }); toast("Đã duyệt, ảnh đã hiện công khai"); d.close(); refresh(); };
   if ($("#editLabels")) $("#editLabels").onclick = () => editLabels(m);
   if ($("#reAn")) $("#reAn").onclick = async () => { await api(`/api/memes/${id}/reanalyze`, { method: "POST" }); toast("Đã đưa về hàng chờ phân tích"); d.close(); refresh(); };
   if ($("#del")) $("#del").onclick = async () => {
@@ -1316,7 +1316,7 @@ function editLabels(m) {
   $("#dlg .info").innerHTML = `<form id="labelForm">
     <div class="dhead" style="margin-bottom:12px"><h2>Sửa nhãn</h2>
       <button class="btn round" type="button" id="close" aria-label="Đóng">${ic("x")}</button></div>
-    ${m.status !== "done" ? `<p class="muted">Lưu xong, ảnh này được coi là đã phân tích${m.approved ? " và hiện công khai" : ""}.</p>` : ""}
+    ${m.status !== "done" ? `<p class="muted">Claude sẽ giữ nhãn bạn nhập và bổ sung phần còn thiếu ở lần chạy sau.</p>` : ""}
     <label class="field">Tiêu đề<input name="title" required class="inp" value="${esc(m.title)}"></label>
     ${area("description", "Mô tả", m.description, 3)}
     <div class="field" id="tagRows">Tag và trọng số 1–10: nghĩa chính 9–10, ý phụ 5–6, thoáng qua 3–4
@@ -1421,9 +1421,9 @@ async function postFiles(files, force = false) {
 }
 
 async function upload(files) {
+  if (!isAdmin() || $("#dlg").open) return;  // đang mở hộp thoại (vd sửa nhãn) mà dán nhầm ảnh thì không mất chữ vừa gõ
   files = [...files].filter(f => f && (f.type.startsWith("image/") || isVideo(f)));
   if (!files.length) return;
-  if (!me) { showLogin(); toast("Đăng nhập để đăng ảnh, video"); return; }
   // Gửi từng ảnh một: Vercel giới hạn dung lượng mỗi request
   const res = [];
   for (const [i, f] of files.entries()) {
@@ -1439,9 +1439,11 @@ async function upload(files) {
   }
   const dups = res.map((r, i) => ({ ...r, file: files[i] })).filter(r => r.duplicate);
   const err = res.filter(r => r.error), ok = res.length - dups.length - err.length;
-  toast(`Đã tải ${ok} file` + (ok && !isAdmin() ? " (chờ admin duyệt)" : "") + (dups.length ? `, ${dups.length} file trùng/nghi trùng` : "") + (err.length ? `, ${err.length} lỗi: ${err[0].error}` : ""));
+  toast(`Đã tải ${ok} file` + (dups.length ? `, ${dups.length} file trùng/nghi trùng` : "") + (err.length ? `, ${err.length} lỗi: ${err[0].error}` : ""));
   setQuery(""); loadCats();
+  if ($("#dlg").open) return;  // mở ảnh khác xem trong lúc chờ tải: đừng chen vào
   if (dups.length) showDuplicates(dups);
+  else if (res.length === 1 && res[0].meme) openDetail(res[0].meme.id);  // để nhập nhãn luôn nếu muốn
 }
 
 // Hộp thoại so sánh ảnh mới với ảnh đã có trong kho

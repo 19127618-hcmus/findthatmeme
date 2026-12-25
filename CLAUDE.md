@@ -30,8 +30,10 @@ những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì b
 ## Trạng thái meme
 | status | Nghĩa |
 |---|---|
-| `review` | chưa có dữ liệu, chờ Claude phân tích (khách chưa thấy ảnh này) |
-| `done` | đã có dữ liệu → hiện công khai nếu `approved=1` |
+| `review` | chờ Claude gắn nhãn và vector; có thể trống nhãn hoặc mới có nhãn admin nhập tay |
+| `done` | Claude đã làm xong |
+
+Khách thấy mọi ảnh `approved=1`, **kể cả ảnh chưa có nhãn** (`visible_sql`).
 
 ## Quy trình khi người dùng nói "phân tích meme" / "duyệt meme" / "xử lý inbox" / "gắn tag meme mới"
 Chạy lệnh từ thư mục gốc dự án bằng `.venv/bin/python -m tools.memes <lệnh>`.
@@ -40,7 +42,9 @@ Chạy lệnh từ thư mục gốc dự án bằng `.venv/bin/python -m tools.m
    thì dừng lại báo người dùng (thiếu cấu hình trong `.env`).
 2. `inbox` – nhập mọi ảnh trong `inbox/` vào kho (chống trùng: xem mục bên dưới).
 3. `dupes` – xử lý ảnh trùng trước để khỏi phân tích hai lần.
-4. `todo [số lượng]` – chỉ liệt kê ảnh CHƯA có dữ liệu, kèm đường dẫn ảnh. Ảnh đã có dữ liệu thì không đụng vào.
+4. `todo [số lượng]` – chỉ liệt kê ảnh `review`, kèm đường dẫn ảnh. Ảnh `done` thì không đụng vào.
+   Dòng ghi "ĐÃ CÓ NHÃN NHẬP TAY" thì `show <id>` trước: `save` ghi đè toàn bộ, nên JSON phải **giữ nguyên tiêu đề, mô tả, tag, trọng số và từ khóa người dùng đã nhập**,
+   chỉ điền chỗ trống và thêm tag, từ khóa còn thiếu. Đã đủ 5 tag thì không thêm tag.
 5. Với từng ảnh: **mở ảnh bằng Read** và tự quan sát, rồi viết JSON đầy đủ và `save <id> -` (đọc từ stdin, dùng heredoc).
    Để tiết kiệm hạn mức, trước đó thu nhỏ ảnh (cạnh dài 800px, JPEG) vào thư mục tạm rồi Read bản thu nhỏ; chữ trên ảnh
    vẫn đọc rõ. Xem và `save` theo lô 5 ảnh. Với GIF chỉ thấy được frame đầu – ghi chú điều đó nếu nội dung có vẻ
@@ -69,10 +73,13 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 | Vai trò | Quyền |
 |---|---|
 | Khách | xem, tìm kiếm, copy/tải ảnh **đã duyệt** |
-| user | + lưu ảnh yêu thích, đăng ảnh (`approved=0`, chờ admin duyệt), xem & rút lại ảnh chờ duyệt của mình |
-| admin | + duyệt/từ chối, sửa tay mọi nhãn, tag và trọng số (nút "Sửa nhãn"), yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; quản lý người dùng; ảnh admin đăng không cần duyệt |
+| user | + lưu ảnh yêu thích; xem & rút lại ảnh chờ duyệt mình đã đăng từ trước (không đăng ảnh mới được nữa) |
+| admin | + đăng ảnh, duyệt/từ chối, sửa tay mọi nhãn, tag và trọng số (nút "Sửa nhãn"), yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; quản lý người dùng; ảnh admin đăng không cần duyệt |
 
-- Ảnh user đăng: admin duyệt trên web → Claude phân tích ở lần chạy local sau → ảnh hiện công khai.
+- **Chỉ admin đăng được ảnh** (`POST /api/memes` dùng `require_admin`; nút "Tải lên", kéo thả, dán ảnh trên web cũng chỉ chạy với admin), nên ảnh mới luôn `approved=1`.
+  Ảnh hiện công khai ngay dù chưa có nhãn. Đăng xong một ảnh thì web mở luôn chi tiết để admin nhập nhãn tay nếu muốn; nhập hay không thì ảnh vẫn ở `review`
+  cho tới khi Claude chạy local gắn đủ nhãn và vector.
+  Mục chờ duyệt chỉ còn cho ảnh thành viên đăng từ trước.
 - Ảnh nhập từ `inbox/` (Claude làm) coi như admin đăng: `approved=1`.
 - Ai đăng nhập cũng tự đổi được mật khẩu trên web (bấm tên tài khoản → Đổi mật khẩu); đổi xong thì các thiết bị khác bị đăng xuất.
 - Admin quản lý tài khoản trên web (bấm tên tài khoản → Quản lý người dùng, API `/api/users`): chỉ tạo, đặt lại mật khẩu, xoá **thành viên**.
@@ -89,7 +96,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 ## Bảo mật
 - Trang chủ có CSP chỉ cho chạy đúng các đoạn `<script>` trong `static/index.html` (`page_csp`): **không dùng `onclick="..."` hay thuộc tính `on*` nào trong HTML**,
   gắn sự kiện bằng JS. Thêm script, font, ảnh hay API từ tên miền khác thì phải thêm vào `page_csp`.
-- Mọi giới hạn số lượt (đăng nhập, đăng ký, đăng ảnh, chạy model) khai báo ở `LIMITS` trong `app/auth.py`, đếm bằng `auth.allow`, lưu ở bảng `login_fails`.
+- Mọi giới hạn số lượt (đăng nhập, đăng ký, chạy model) khai báo ở `LIMITS` trong `app/auth.py`, đếm bằng `auth.allow`, lưu ở bảng `login_fails`.
 - Ảnh tải lên: chỉ giải mã JPEG/PNG/GIF/WebP, tối đa `db.MAX_PIXELS`, đuôi file lấy theo nội dung thật, và bỏ GPS/EXIF (`app/imgclean.py`) trước khi lưu.
 - API không trả người đăng và tên file gốc cho người không liên quan (`load_meme`); thêm trường riêng tư mới thì loại ở đó.
 - Web không nhận URL từ người dùng. Nếu thêm tính năng tải ảnh từ link thì phải chặn IP nội bộ, kể cả sau chuyển hướng (SSRF).
@@ -240,6 +247,6 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   Xem chi tiết, copy, chia sẻ, tải về phải luôn dùng ảnh gốc (`url`). Bù ảnh thiếu: `tools.memes thumbs`.
   GIF trên lưới là ảnh tĩnh `thumb/<tên>.still.webp` kèm nhãn "GIF", bấm vào mới chạy (`gridSrc`): nhiều GIF cùng chạy làm nóng máy.
   Đổi cỡ/chất lượng thì phải đổi tên thư mục vì trình duyệt giữ ảnh 1 năm.
-- Admin bấm "Sửa nhãn" rồi lưu (`PUT /api/memes/{id}/labels`) thì ảnh thành `done`, `todo` bỏ qua ảnh đó. Nhãn và tag sửa tay **bị ghi đè**
+- Admin bấm "Sửa nhãn" rồi lưu (`PUT /api/memes/{id}/labels`) thì trạng thái không đổi: ảnh `review` vẫn nằm trong `todo` để Claude bổ sung (`db.hand_labeled`). Nhãn và tag sửa tay **bị ghi đè**
   nếu `save` lại, nên chỉ phân tích lại ảnh `done` khi người dùng yêu cầu.
-- Bấm "Yêu cầu phân tích lại" trên web đưa ảnh về `review`, lần chạy local sau `todo` sẽ liệt kê nó.
+- Bấm "Yêu cầu phân tích lại" trên web đưa ảnh về `review`, lần chạy local sau `todo` sẽ liệt kê nó để phân tích lại từ đầu (không ghi "nhập tay").

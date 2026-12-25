@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS memes (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     filename    TEXT NOT NULL,
     sha256      TEXT NOT NULL UNIQUE,
-    status      TEXT NOT NULL DEFAULT 'review',    -- review = chờ Claude phân tích | done = đã có dữ liệu
+    status      TEXT NOT NULL DEFAULT 'review',    -- review = chờ Claude phân tích (có thể đã có nhãn admin nhập tay) | done = Claude làm xong
     error       TEXT,
     title       TEXT, description TEXT, ocr_text TEXT, template TEXT,
     category    TEXT, language TEXT, nsfw INTEGER DEFAULT 0,
@@ -304,13 +304,13 @@ LABEL_COLUMNS = ("title", "description", "ocr_text", "template", "language", "ns
 
 
 def merge_duplicate(conn, keep: int, drop: int) -> bool:
-    """Giữ một ảnh, xoá ảnh kia. Ảnh giữ lại nhận dữ liệu phân tích và tag (nếu nó chưa có), lượt lưu và lượt dùng của ảnh bị xoá."""
+    """Giữ một ảnh, xoá ảnh kia. Ảnh giữ lại nhận dữ liệu phân tích và tag (nếu nó chưa có nhãn), lượt lưu và lượt dùng của ảnh bị xoá."""
     from . import imghash
     k, d = (conn.execute("SELECT * FROM memes WHERE id=?", (i,)).fetchone() for i in (keep, drop))
     if not k or not d or keep == drop:
         return False
     sets, tags = {"approved": max(k["approved"], d["approved"])}, []
-    if k["status"] != "done" and d["status"] == "done":
+    if not k["title"] and d["title"]:
         sets |= {c: d[c] for c in LABEL_COLUMNS}
         tags = [("DELETE FROM meme_tags WHERE meme_id=?", (keep,)), ("UPDATE meme_tags SET meme_id=? WHERE meme_id=?", (keep, drop))]
     conn.batch([
@@ -372,7 +372,7 @@ def hot_sql(user: dict | None, where: str, params: list) -> tuple[str, list]:
     total = "SUM(CASE WHEN u.user_id = 0 THEN u.n ELSE 1 END)"
     return (f"SELECT u.meme_id, CASE WHEN {own} >= {HOT_MIN} THEN {own} ELSE 0 END AS own, {total} AS total "
             f"FROM meme_uses u JOIN memes m ON m.id = u.meme_id "
-            f"WHERE {where} AND m.approved = 1 AND m.status = 'done' AND u.day > ? GROUP BY u.meme_id "
+            f"WHERE {where} AND m.approved = 1 AND u.day > ? GROUP BY u.meme_id "
             f"HAVING {own} >= {HOT_MIN} OR {total} >= {HOT_MIN} ORDER BY own DESC, total DESC, u.meme_id DESC LIMIT {HOT_MAX}",
             [*params, _hot_since()])
 
@@ -453,12 +453,20 @@ def tag_sql(meme_id: int, tags: dict[str, int]) -> list[tuple[str, tuple]]:
             *(("INSERT INTO meme_tags(meme_id, tag, weight) VALUES (?,?,?)", (meme_id, t, w)) for t, w in tags.items())]
 
 
+def hand_labeled(m) -> bool:
+    """Ảnh đang chờ Claude mà admin đã nhập nhãn tay: Claude bổ sung chứ không viết lại."""
+    return m["status"] != "done" and bool(m["title"]) and not m["verified_at"]
+
+
 def save_analysis(conn, meme_id: int, r: dict, by_claude: bool = True) -> None:
-    """Lưu dữ liệu phân tích do Claude viết, hoặc nhãn admin sửa tay (by_claude=False: giữ nguyên dấu "Claude đã kiểm tra")."""
-    verified = ", verified=1, verified_at=datetime('now')" if by_claude else ""
+    """Lưu dữ liệu phân tích do Claude viết, hoặc nhãn admin sửa tay.
+    by_claude=False: giữ nguyên trạng thái, nên ảnh đang chờ vẫn nằm trong `todo` để Claude bổ sung. Khi đó verified_at bị xoá:
+    ảnh chờ có nhãn mà verified_at trống = nhãn nhập tay, phải giữ (hand_labeled); có verified_at = Claude từng làm, admin yêu cầu làm lại."""
+    state = ("status='done', verified=1, verified_at=datetime('now')" if by_claude
+             else "verified_at=CASE WHEN status='done' THEN verified_at ELSE NULL END")
     sets = {k: r[k] for k in ("title", "description", "ocr_text", "template", "language")} | {"nsfw": int(r["nsfw"])}
     sets |= {k: json.dumps(r[k], ensure_ascii=False) for k in JSON_FIELDS} | dict.fromkeys(LEGACY_WORDS, "[]")
-    conn.batch([(f"UPDATE memes SET status='done', error=NULL, {', '.join(k + '=?' for k in sets)}{verified} WHERE id=?",
+    conn.batch([(f"UPDATE memes SET {state}, error=NULL, {', '.join(k + '=?' for k in sets)} WHERE id=?",
                  (*sets.values(), meme_id)), *tag_sql(meme_id, r["tags"])])
     reindex(conn, meme_id)
 

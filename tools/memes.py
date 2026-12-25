@@ -3,7 +3,7 @@ Làm việc trên kho cloud nếu .env có SUPABASE_DB_URL, không thì trên da
 
     .venv/bin/python -m tools.memes stats
     .venv/bin/python -m tools.memes inbox            # nhập ảnh từ inbox/ vào kho (status=review)
-    .venv/bin/python -m tools.memes todo [số lượng]  # ảnh CHƯA có dữ liệu + đường dẫn để xem (ảnh có rồi thì bỏ qua)
+    .venv/bin/python -m tools.memes todo [số lượng]  # ảnh chờ Claude + đường dẫn để xem (kể cả ảnh mới có nhãn nhập tay)
     .venv/bin/python -m tools.memes show <id>        # xem dữ liệu hiện tại + đường dẫn ảnh
     .venv/bin/python -m tools.memes save <id> <file.json | ->   # ghi dữ liệu phân tích
     .venv/bin/python -m tools.memes tags             # 50 tag cố định, mỗi tag có bao nhiêu ảnh
@@ -214,7 +214,7 @@ def cmd_thumbs():
 def cmd_vectors(*flags):
     """`save` và sửa nhãn tự cập nhật vector; lệnh này bù cho ảnh cũ hoặc lần tính bị lỗi."""
     missing = "" if "--all" in flags else " AND id NOT IN (SELECT meme_id FROM meme_vectors)"
-    rows = conn.execute(f"SELECT {db.ALL_COLUMNS} FROM memes m WHERE status = 'done'{missing} ORDER BY id").fetchall()
+    rows = conn.execute(f"SELECT {db.ALL_COLUMNS} FROM memes m WHERE COALESCE(title, '') != ''{missing} ORDER BY id").fetchall()
     with ThreadPoolExecutor(4) as pool:
         jobs = list(pool.map(lambda r: vectors.store_sql(conn, db.row_to_dict(r)), rows))
     done = [j for j in jobs if len(j) > 1]
@@ -226,7 +226,7 @@ def cmd_vectors(*flags):
         conn.execute("DELETE FROM query_vectors")
         conn.commit()
     have = {r["hash"] for r in conn.execute("SELECT hash FROM query_vectors")}
-    memes = [db.row_to_dict(r) for r in conn.execute(f"SELECT {db.ALL_COLUMNS} FROM memes m WHERE status = 'done'").fetchall()]
+    memes = [db.row_to_dict(r) for r in conn.execute(f"SELECT {db.ALL_COLUMNS} FROM memes m WHERE COALESCE(title, '') != ''").fetchall()]
     texts = {vectors._normal(t) for m in memes for t in
              [*m["keywords_vi"], *m["tags"], *m["characters"], *m["type"], *m["use_cases"], m["template"] or ""]}
     texts |= {" ".join(term) for term, groups in semantic.table().terms.items() if groups}
@@ -255,7 +255,7 @@ def cmd_merge(keep, drop):
 
 
 def cmd_todo(limit="1000000"):
-    rows = conn.execute("SELECT id, filename, blob_url, original_name, duration FROM memes WHERE status != 'done'"
+    rows = conn.execute("SELECT * FROM memes WHERE status != 'done'"
                         " ORDER BY id LIMIT ?", (int(limit),)).fetchall()
     if not rows:
         print("Mọi ảnh trong kho đều đã có dữ liệu")
@@ -264,6 +264,8 @@ def cmd_todo(limit="1000000"):
         sound = r["duration"] and video.probe(storage.local_path(r["filename"], r["blob_url"]))["audio"]
         kind = f" | VIDEO {r['duration']:.1f}s, {'CÓ TIẾNG' if sound else 'không tiếng'}, 9 khung hình" if r["duration"] else ""
         print(f"#{r['id']} {path}{kind} | tên gốc: {r['original_name'] or '?'}")
+        if db.hand_labeled(r):
+            print(f"    ĐÃ CÓ NHÃN NHẬP TAY: giữ lại, chỉ bổ sung (xem bằng `show {r['id']}`)")
         if sound:
             print("    LỜI THOẠI (máy nghe, có thể sai):\n" + "\n".join("    " + s for s in spoken(r).splitlines()))
 
