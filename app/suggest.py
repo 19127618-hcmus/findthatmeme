@@ -13,11 +13,13 @@ COMMON = set("tôi tao mày mình bạn anh em chị cậu tớ nó họ ai có 
 def _weights(m: dict) -> dict[tuple, float]:
     """{cụm từ: độ nặng} của một ảnh, từ khóa đứng trước nặng hơn giống app/ranking.py."""
     out: dict[tuple, float] = {}
-    for field in ("user_tags", "emotions", "appearance", "keywords_vi", "keywords_en"):
+    for field in ("tags", "keywords_vi", "keywords_en"):
         items = m[field]
         for pos, tag in enumerate(items):
             w = min(ranking.WEIGHTS[field], 1.0)
-            if field.startswith("keywords"):
+            if field == "tags":
+                w *= semantic.strength(items[tag])
+            else:
                 w *= 1 - (1 - ranking.LAST_KEYWORD) * pos / len(items)
             if key := words(tag):
                 out[key] = max(out.get(key, 0.0), w)

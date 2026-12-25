@@ -6,6 +6,8 @@ Làm việc trên kho cloud nếu .env có SUPABASE_DB_URL, không thì trên da
     .venv/bin/python -m tools.memes todo [số lượng]  # ảnh CHƯA có dữ liệu + đường dẫn để xem (ảnh có rồi thì bỏ qua)
     .venv/bin/python -m tools.memes show <id>        # xem dữ liệu hiện tại + đường dẫn ảnh
     .venv/bin/python -m tools.memes save <id> <file.json | ->   # ghi dữ liệu phân tích
+    .venv/bin/python -m tools.memes tags             # 50 tag cố định, mỗi tag có bao nhiêu ảnh
+    .venv/bin/python -m tools.memes tags <file.json | ->        # thay tag của nhiều ảnh: {"<id>": {"<tag>": 1..10}}, không đụng nhãn khác
     .venv/bin/python -m tools.memes import <file> [--force]     # nhập 1 file (--force: bỏ qua cảnh báo nghi trùng)
     .venv/bin/python -m tools.memes dupes            # quét cả kho, ghi vào sổ trùng, liệt kê cặp chưa xử lý
     .venv/bin/python -m tools.memes different <id> <id>         # đã xem: không trùng, đừng báo lại
@@ -212,7 +214,7 @@ def cmd_thumbs():
 def cmd_vectors(*flags):
     """`save` và sửa nhãn tự cập nhật vector; lệnh này bù cho ảnh cũ hoặc lần tính bị lỗi."""
     missing = "" if "--all" in flags else " AND id NOT IN (SELECT meme_id FROM meme_vectors)"
-    rows = conn.execute(f"SELECT * FROM memes WHERE status = 'done'{missing} ORDER BY id").fetchall()
+    rows = conn.execute(f"SELECT {db.ALL_COLUMNS} FROM memes m WHERE status = 'done'{missing} ORDER BY id").fetchall()
     with ThreadPoolExecutor(4) as pool:
         jobs = list(pool.map(lambda r: vectors.store_sql(conn, db.row_to_dict(r)), rows))
     done = [j for j in jobs if len(j) > 1]
@@ -224,9 +226,9 @@ def cmd_vectors(*flags):
         conn.execute("DELETE FROM query_vectors")
         conn.commit()
     have = {r["hash"] for r in conn.execute("SELECT hash FROM query_vectors")}
-    memes = [db.row_to_dict(r) for r in conn.execute("SELECT * FROM memes WHERE status = 'done'").fetchall()]
+    memes = [db.row_to_dict(r) for r in conn.execute(f"SELECT {db.ALL_COLUMNS} FROM memes m WHERE status = 'done'").fetchall()]
     texts = {vectors._normal(t) for m in memes for t in
-             [*m["keywords_vi"], *m["emotions"], *m["user_tags"], *m["characters"], *m["appearance"], *m["type"], *m["use_cases"], m["template"] or "", m["category"] or ""]}
+             [*m["keywords_vi"], *m["tags"], *m["characters"], *m["type"], *m["use_cases"], m["template"] or ""]}
     texts |= {" ".join(term) for term, groups in semantic.table().terms.items() if groups}
     texts = sorted(t for t in texts if len(t) >= 2 and vectors._key(t) not in have)
     with ThreadPoolExecutor(4) as pool:
@@ -253,7 +255,7 @@ def cmd_merge(keep, drop):
 
 
 def cmd_todo(limit="1000000"):
-    rows = conn.execute("SELECT id, filename, blob_url, original_name, user_tags, duration FROM memes WHERE status != 'done'"
+    rows = conn.execute("SELECT id, filename, blob_url, original_name, duration FROM memes WHERE status != 'done'"
                         " ORDER BY id LIMIT ?", (int(limit),)).fetchall()
     if not rows:
         print("Mọi ảnh trong kho đều đã có dữ liệu")
@@ -267,7 +269,7 @@ def cmd_todo(limit="1000000"):
 
 
 def cmd_show(meme_id):
-    r = conn.execute("SELECT * FROM memes WHERE id=?", (meme_id,)).fetchone()
+    r = conn.execute(f"SELECT {db.ALL_COLUMNS} FROM memes m WHERE m.id=?", (meme_id,)).fetchone()
     if not r:
         sys.exit(f"Không có meme #{meme_id}")
     d = db.row_to_dict(r)
@@ -281,15 +283,42 @@ def cmd_save(meme_id, src):
     if not conn.execute("SELECT 1 FROM memes WHERE id=?", (meme_id,)).fetchone():
         sys.exit(f"Không có meme #{meme_id}")
     raw = json.loads(sys.stdin.read() if src == "-" else Path(src).read_text(encoding="utf-8"))
-    data = tagger.normalize(raw)
-    if raw.get("category") and data["category"] != str(raw["category"]).lower().strip():
-        print(f"CẢNH BÁO: category '{raw['category']}' không hợp lệ -> 'khác'. Hợp lệ: {', '.join(tagger.CATEGORIES)}")
+    try:
+        data = tagger.normalize(raw)
+    except ValueError as e:
+        sys.exit(f"Chưa lưu gì. {e}")
     db.save_analysis(conn, int(meme_id), data)
-    print(f"Đã lưu #{meme_id}: {data['title']} ({len(data['keywords_vi'])} vi / {len(data['keywords_en'])} en)")
+    print(f"Đã lưu #{meme_id}: {data['title']} | {', '.join(f'{t} {w}' for t, w in data['tags'].items())}")
+
+
+def cmd_tags(*src):
+    """Không tham số: thống kê 50 tag. Có file: thay tag của nhiều ảnh, không đụng nhãn khác. Sai một chỗ thì không lưu gì."""
+    if not src:
+        rows = {r["tag"]: r for r in conn.execute("SELECT tag, COUNT(*) n, COUNT(CASE WHEN weight >= 7 THEN 1 END) strong FROM meme_tags GROUP BY tag").fetchall()}
+        for t, (about, _) in tagger.TAGS.items():
+            print(f"{t:12} {rows[t]['n'] if t in rows else 0:4} ảnh, {rows[t]['strong'] if t in rows else 0:4} ảnh từ 7 điểm | {about}")
+        lost = conn.execute("SELECT id FROM memes WHERE status = 'done' AND id NOT IN (SELECT meme_id FROM meme_tags) ORDER BY id").fetchall()
+        print("Ảnh có dữ liệu mà chưa có tag: " + (", ".join(f"#{r['id']}" for r in lost) or "không có"))
+        return
+    raw = json.loads(sys.stdin.read() if src[0] == "-" else Path(src[0]).read_text(encoding="utf-8"))
+    known = {r["id"] for r in conn.execute("SELECT id FROM memes")}
+    new, bad = {}, []
+    for key, tags in raw.items():
+        try:
+            if int(key) not in known:
+                raise ValueError("không có ảnh này")
+            new[int(key)] = tagger.tags(tags)
+        except ValueError as e:
+            bad.append(f"#{key}: {e}")
+    if bad:
+        sys.exit("Chưa lưu gì.\n" + "\n".join(bad[:20]))
+    if new:
+        conn.batch([stmt for i, tags in new.items() for stmt in db.tag_sql(i, tags)])
+    print(f"Đã gắn tag cho {len(new)} ảnh")
 
 
 if __name__ == "__main__":
-    cmds = {"stats": cmd_stats, "inbox": cmd_inbox, "todo": cmd_todo, "show": cmd_show, "save": cmd_save,
+    cmds = {"stats": cmd_stats, "inbox": cmd_inbox, "todo": cmd_todo, "show": cmd_show, "save": cmd_save, "tags": cmd_tags,
             "different": cmd_different, "merge": cmd_merge, "import": cmd_import, "dupes": cmd_dupes, "thumbs": cmd_thumbs, "vectors": cmd_vectors, "bucket": cmd_bucket,
             "approvals": cmd_approvals, "approve": cmd_approve, "reject": cmd_reject}
     if len(sys.argv) < 2 or sys.argv[1] not in cmds:

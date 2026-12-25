@@ -62,7 +62,8 @@ khinh thường ~ chê bai, mỉa mai, kiêu ngạo, liếc: khinh, khinh bỉ, 
 chê bai ~ mỉa mai, phán xét: chê, chê ỏng chê eo, chê bôi, dìm hàng, dìm, bĩu môi, trề môi, dở, dở tệ, tệ, tệ hại, lố lăng, xàm, body shaming, chê mập, phèn, quê mùa, cringe, cùi bắp, sến, bớt xạo, không ngon
 mỉa mai ~ trêu chọc, cà khịa: châm biếm, chế giễu, chế nhạo, giễu cợt, nhạo báng, khen đểu, cười đểu, cười khẩy, cười nửa miệng, nhếch mép, cười vào mặt, móc mỉa, đá đểu, xỉa xói, sarcasm, tự giễu, tự trào
 cà khịa ~ trêu chọc, khiêu khích: khịa, xỏ xiên, đá xéo, nói móc, khen đểu, châm chọc, kháy, nói kháy, cười vào mặt, rap diss
-trêu chọc ~ chơi khăm: trêu, trêu ghẹo, trêu ngươi, trêu tức, chọc, chọc ghẹo, chọc quê, ghẹo, giỡn, đùa, đùa giỡn, lêu lêu, lè lưỡi, thè lưỡi, lầy, lầy lội, nhây, nhờn, lờn mặt, bị trêu, tease, cợt nhả
+trêu chọc ~ chơi khăm: trêu, trêu ghẹo, trêu ngươi, trêu tức, chọc, chọc ghẹo, chọc quê, ghẹo, giỡn, đùa, đùa giỡn, lêu lêu, lè lưỡi, thè lưỡi, nhây, nhờn, lờn mặt, bị trêu, tease, cợt nhả
+lầy lội ~ buồn cười, trêu chọc: lầy, lầy quá, nhảm, nhảm nhí, hài nhảm
 chơi khăm ~ gian xảo: troll, sắp troll, chơi xỏ, chơi đểu, phá, phá đám, phá đồ, phá bĩnh, bày trò, nghịch ngợm, tinh nghịch, tinh quái, chơi ngu, xúi dại, mắc bẫy, gài bẫy, bẫy, bị lừa, lừa, prank
 khiêu khích ~ doạ nạt, thách thức: gây sự, kiếm chuyện, gây hấn, cà khịa, nhìn gì, mày nói ai, thích gì, láo, láo này, hỗn, bố láo, mất dạy, hỗn láo, hỗn xược, xấc xược, hống hách, nói lại coi, nói lại xem, nói nữa đi, bớt nói lại, bé mà láo
 thách thức: thách, thách đấu, dám không, ngon nhào vô, nhào vô, solo, pk, thử xem, tin tao chém không, dọa ai, không sợ, challenge

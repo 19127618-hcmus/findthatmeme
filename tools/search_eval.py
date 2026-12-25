@@ -9,7 +9,8 @@ Các câu ở vị trí chẵn dùng để chỉnh thuật toán, vị trí lẻ
 - nDCG@10: ảnh hợp nhất có nằm trên đầu không · P@5: 5 ảnh đầu có bao nhiêu ảnh liên quan
 - đủ: tìm ra bao nhiêu ảnh "rất hợp" · Câu dài: lấy một tình huống của ảnh (đã giấu khỏi ảnh đó) làm câu tìm, ảnh đó có ra trong 10 ảnh đầu không
 - Ngắn: câu 1-2 từ về hành động, ngoại hình, cảm xúc (SHORT), gõ từ đồng nghĩa hay bỏ dấu cũng phải ra đúng ảnh
-- Tag: tìm đúng một từ khóa/cảm xúc thì ảnh mang tag đó có ra không, có nằm trong nhóm đầu không
+- Từ khóa: tìm đúng một từ khóa thì ảnh mang từ đó có ra không, có nằm trong nhóm đầu không
+- 50 tag: gõ đúng tên tag thì trọng số trung bình của 10 ảnh đầu so với mức cao nhất có thể
 """
 
 import math
@@ -17,7 +18,7 @@ import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
-from app import db, ranking, vectors
+from app import db, ranking, tagger, vectors
 
 JUDGED = {
     "mèo khóc": ([38, 43, 230, 231, 233, 238, 241, 255, 259, 261, 263, 265, 270, 285, 286, 305, 308, 309, 310, 311, 312, 313, 314, 315, 316], [17, 67, 28, 143, 202, 266, 295, 276, 347, 338, 363]),
@@ -198,12 +199,19 @@ def report(pool, verbose: bool) -> None:
 
     owners: dict[str, set[int]] = {}
     for m in STORE:
-        for t in m["keywords_vi"] + m["emotions"] + m["user_tags"]:
+        for t in m["keywords_vi"]:
             owners.setdefault(" ".join(db.words(t)), set()).add(m["id"])
     sample = sorted(t for t in owners if t)[::4]
     for name, change in ("có dấu", str), ("bỏ dấu", db.fold):
         total, found, top = map(sum, zip(*pool.map(tag, [(change(t), sorted(owners[t])) for t in sample], chunksize=16)))
-        print(f"Tag {name} ({len(sample)} tag): tìm ra {found / total:.1%}, đứng nhóm đầu {top / total:.1%}")
+        print(f"Từ khóa {name} ({len(sample)} từ): tìm ra {found / total:.1%}, đứng nhóm đầu {top / total:.1%}")
+
+    for name, change in ("có dấu", str), ("bỏ dấu", db.fold):
+        weights = {t: {m["id"]: m["tags"][t] for m in STORE if t in m["tags"]} for t in tagger.TAGS}
+        rates = {t: sum(w.get(i, 0) for i in ids[:10]) / sum(sorted(w.values())[-10:])
+                 for (t, w), ids in zip(weights.items(), pool.map(run, map(change, weights))) if w}
+        low = min(rates, key=rates.get)
+        print(f"50 tag {name}: {sum(rates.values()) / len(rates):.1%} trọng số cao nhất, thấp nhất là '{low}' {rates[low]:.1%}")
 
 
 if __name__ == "__main__":

@@ -106,12 +106,14 @@ def visible_sql(user: dict | None) -> tuple[str, list]:
 def load_meme(meme_id: int, user: dict | None) -> dict:
     clause, params = visible_sql(user)
     with lock:
-        row = conn.execute(f"SELECT m.*, u.username AS uploader, {db.saved_sql(user)} FROM memes m LEFT JOIN users u ON u.id = m.uploaded_by "
+        row = conn.execute(f"SELECT {db.ALL_COLUMNS}, u.username AS uploader, {db.saved_sql(user)} FROM memes m LEFT JOIN users u ON u.id = m.uploaded_by "
                            f"WHERE m.id = ? AND {clause}", [meme_id] + params).fetchone()
     if not row:
         raise HTTPException(404, "Không tìm thấy meme")
     m = db.row_to_dict(row)
     m["saved"] = bool(m["saved"])
+    # App đã lưu trên điện thoại có thể còn chạy bản cũ, thiếu các trường này thì không mở được chi tiết
+    m |= {"category": "", "emotions": [], "appearance": [], "user_tags": [], "scores": {}}
     if not (user and (user["role"] == "admin" or m["uploaded_by"] == user["id"])):  # ai đăng, tên file gốc là chuyện riêng
         for k in ("uploaded_by", "uploader", "original_name", "error"):
             m.pop(k, None)
@@ -276,7 +278,8 @@ def delete_user(user_id: int = Depends(member)):
 @app.get("/api/config")
 def public_config():
     return {"max_bytes": config.MAX_BYTES, "allow_register": config.ALLOW_REGISTER,
-            "categories": tagger.CATEGORIES}
+            "tags": {t: about for t, (about, _) in tagger.TAGS.items()}, "max_tags": tagger.MAX_TAGS,
+            "categories": []}  # categories: cho trang bản cũ
 
 
 # ---------- Đăng ảnh ----------
@@ -358,7 +361,7 @@ ADMIN_FILTERS = {
 
 
 FIRST_PAGE = 60  # bằng PAGE trong static/index.html
-# Bộ lọc theo loại file, nằm chung hàng với danh mục (tên không được trùng tagger.CATEGORIES).
+# Bộ lọc theo loại file, nằm chung hàng với tag (tên không được trùng tagger.TAGS).
 # Mẫu LIKE phải đi qua tham số: ký tự % viết thẳng trong SQL sẽ hỏng trên Postgres
 KINDS = {"GIF": "%.gif", "Video": "%.mp4"}
 MAX_QUERY = 200  # ký tự; câu dài hơn chỉ tốn CPU, model cũng chỉ đọc 64 token
@@ -367,17 +370,17 @@ MAX_QUERY = 200  # ký tự; câu dài hơn chỉ tốn CPU, model cũng chỉ �
 @app.get("/api/memes")
 def search(request: Request, response: Response, q: str = "", category: str = "", review: str = "", mine: str = "", saved: str = "", full: str = "",
            limit: int = 60, offset: int = 0, user=Depends(current_user)):
-    """Trả về danh sách rút gọn (db.card). Có q: tìm hybrid, lấy ảnh khớp chữ lẫn ảnh gần nghĩa
+    """Trả về danh sách rút gọn (db.card). category: một tag trong tagger.TAGS hoặc một loại file trong KINDS. Có q: tìm hybrid, lấy ảnh khớp chữ lẫn ảnh gần nghĩa
     (app/vectors.py) rồi xếp theo điểm chung của app/ranking.py; ảnh gần nghĩa kèm "near" = các tag gần nghĩa.
     Câu tìm chưa có vector: trả ngay kết quả khớp chữ kèm header X-Partial, web gọi lại với full=1 để chạy model."""
     limit, offset = max(1, min(limit, 200)), max(0, min(offset, 100_000))
     q = q[:MAX_QUERY]
-    if category and category not in tagger.CATEGORIES and category not in KINDS:
+    if category and category not in tagger.TAGS and category not in KINDS:
         return []
     clause, params = visible_sql(user)
     where = [clause]
     if category:
-        where.append("m.filename LIKE ?" if category in KINDS else "m.category = ?")
+        where.append("m.filename LIKE ?" if category in KINDS else "m.id IN (SELECT meme_id FROM meme_tags WHERE tag = ?)")
         params.append(KINDS.get(category, category))
     if review in ADMIN_FILTERS and user and user["role"] == "admin":
         where.append(ADMIN_FILTERS[review])
@@ -402,17 +405,20 @@ def search(request: Request, response: Response, q: str = "", category: str = ""
     if only_saved:
         return saved_memes(" AND ".join(where), params, limit, offset, user)
     # Tab duyệt ảnh và "Ảnh của tôi" giữ nguyên mới nhất trước
-    return latest(" AND ".join(where), params, limit, offset, user, hot=not review and not mine)
+    return latest(" AND ".join(where), params, limit, offset, user, hot=not review and not mine, tag=category if category in tagger.TAGS else "")
 
 
-def latest(where: str, params: list, limit: int, offset: int = 0, user: dict | None = None, hot: bool = True) -> list[dict]:
-    """Không có câu tìm: ảnh người xem hay dùng, rồi ảnh mọi người hay dùng (db.hot_sql), rồi mới nhất trước; ảnh chưa có tag xuống cuối."""
+def latest(where: str, params: list, limit: int, offset: int = 0, user: dict | None = None, hot: bool = True,
+           tag: str = "") -> list[dict]:
+    """Không có câu tìm: ảnh người xem hay dùng, rồi ảnh mọi người hay dùng (db.hot_sql), rồi mới nhất trước; ảnh chưa có tag xuống cuối.
+    Đang xem một tag thì ảnh có trọng số cao nhất của tag đó đứng trước hết."""
+    weight = "(SELECT weight FROM meme_tags WHERE meme_id = m.id AND tag = ?) DESC, " if tag else ""
     hot_query, hot_params = db.hot_sql(user, where if hot else "1=0", params if hot else [])
     with lock:
         rows = conn.execute(f"SELECT {db.CARD_COLUMNS}, {db.saved_sql(user)}, h.own, h.total FROM memes m "
                             f"LEFT JOIN ({hot_query}) h ON h.meme_id = m.id WHERE {where} "
-                            "ORDER BY COALESCE(h.own, 0) DESC, COALESCE(h.total, 0) DESC, (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?",
-                            [*hot_params, *params, limit, offset]).fetchall()
+                            f"ORDER BY {weight}COALESCE(h.own, 0) DESC, COALESCE(h.total, 0) DESC, (m.status = 'done') DESC, m.id DESC LIMIT ? OFFSET ?",
+                            [*hot_params, *params, *([tag] if tag else []), limit, offset]).fetchall()
     return [db.card(db.row_to_dict(r) | {"hot": "own" if r["own"] else "all" if r["total"] else None}) for r in rows]
 
 
@@ -497,43 +503,26 @@ def use_meme(meme_id: UrlId, request: Request, user=Depends(current_user)):
 
 @app.get("/api/categories")
 def categories(user=Depends(current_user)):
+    """Hàng nút lọc trên web: loại file rồi tới 50 tag, nhiều ảnh trước."""
     clause, params = visible_sql(user)
     with lock:
-        rows = conn.execute("SELECT category, COUNT(*) n, COUNT(CASE WHEN m.filename LIKE ? THEN 1 END) gif, "
-                            f"COUNT(CASE WHEN m.filename LIKE ? THEN 1 END) video FROM memes m WHERE {clause} "
-                            "GROUP BY category ORDER BY n DESC", [KINDS["GIF"], KINDS["Video"], *params]).fetchall()
-    # GIF và Video đứng đầu; đếm cả ảnh chưa có danh mục vì bấm vào vẫn thấy chúng
-    kinds = [("GIF", sum(r["gif"] for r in rows)), ("Video", sum(r["video"] for r in rows))]
-    cats = [(r["category"], r["n"]) for r in rows if r["category"]]
-    return [{"name": name, "count": n} for name, n in kinds + cats if n]
+        kinds = " UNION ALL ".join(f"SELECT '{name}' AS name, COUNT(*) AS n FROM memes m WHERE m.filename LIKE ? AND {clause}" for name in KINDS)
+        rows = conn.execute(f"SELECT name, n FROM ({kinds} UNION ALL SELECT t.tag, COUNT(*) FROM meme_tags t JOIN memes m ON m.id = t.meme_id "
+                            f"WHERE {clause} GROUP BY t.tag) c ORDER BY n DESC, name",
+                            [x for like in KINDS.values() for x in (like, *params)] + params).fetchall()
+    rows.sort(key=lambda r: r["name"] not in KINDS)  # GIF và Video đứng đầu
+    return [{"name": r["name"], "count": r["n"]} for r in rows if r["n"]]
 
 
 # ---------- Quản trị ----------
-
-class TagsIn(BaseModel):
-    user_tags: list[str]
-
-
-@app.put("/api/memes/{meme_id}/tags")
-def set_tags(meme_id: UrlId, body: TagsIn, user=Depends(require_admin)):
-    tags = sorted({t.strip().lower() for t in body.user_tags if t.strip()})
-    with lock:
-        n = conn.execute("UPDATE memes SET user_tags=? WHERE id=?", (json.dumps(tags, ensure_ascii=False), meme_id)).rowcount
-        conn.commit()
-        if n:
-            db.reindex(conn, meme_id)
-    return load_meme(meme_id, user)
-
 
 class LabelsIn(BaseModel):
     title: str
     description: str
     ocr_text: str
     template: str
-    category: str
     characters: list[str]
-    appearance: list[str] | None = None  # trang web bản cũ không gửi: giữ nguyên
-    emotions: list[str]
+    tags: dict[str, int]  # tag trong tagger.TAGS -> trọng số 1..10
     keywords_vi: list[str]
     keywords_en: list[str]
     use_cases: list[str]
@@ -542,19 +531,18 @@ class LabelsIn(BaseModel):
 
 @app.put("/api/memes/{meme_id}/labels")
 def set_labels(meme_id: UrlId, body: LabelsIn, user=Depends(require_admin)):
-    """Admin sửa tay toàn bộ nhãn. Ảnh chưa phân tích được coi là đã có dữ liệu (Claude sẽ bỏ qua). Tag thủ công lưu riêng ở /tags."""
-    if body.category not in tagger.CATEGORIES:
-        raise HTTPException(400, "Danh mục không hợp lệ")
+    """Admin sửa tay toàn bộ nhãn. Ảnh chưa phân tích được coi là đã có dữ liệu (Claude sẽ bỏ qua)."""
     labels = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump().items()}
     with lock:
-        row = conn.execute("SELECT language, appearance FROM memes WHERE id=?", (meme_id,)).fetchone()
+        row = conn.execute("SELECT language FROM memes WHERE id=?", (meme_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Không tìm thấy meme")
-        if body.appearance is None:
-            labels["appearance"] = json.loads(row["appearance"] or "[]")
-        labels = tagger.normalize(labels | {"language": row["language"]})
-        if not labels["title"] or not labels["keywords_vi"]:
-            raise HTTPException(400, "Cần có tiêu đề và ít nhất một từ khóa tiếng Việt")
+        try:
+            labels = tagger.normalize(labels | {"language": row["language"]})
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if not labels["title"]:
+            raise HTTPException(400, "Cần có tiêu đề")
         db.save_analysis(conn, meme_id, labels, by_claude=False)
     return load_meme(meme_id, user)
 

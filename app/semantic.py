@@ -7,18 +7,26 @@ Bảng hiểu tiếng lóng tốt hơn model; từ không có trong bảng thì 
 
 from functools import lru_cache
 
-from . import meanings
+from . import meanings, tagger
 from .db import fold, words
 
 SAME, NEIGHBOR = 1.0, 0.5   # tag cùng nhóm / tag ở nhóm lân cận với câu tìm
 PARTIAL = 0.8               # tag chỉ chứa cụm đó ("mèo buồn" chứa "buồn")
-STRONG = 1.1                # tag cảm xúc và tag admin gắn nói rõ nghĩa hơn từ khóa thường
+STRONG = 1.1                # tag nói rõ nghĩa hơn từ khóa thường
 IN_TITLE = 0.9              # tiêu đề và nhân vật: nhờ đó "mèo giận" hiểu được ảnh chỉ nhắc mèo ở tiêu đề
 SUBJECTS = {"mèo", "chó"}   # nhóm chỉ con vật trong ảnh, không phải cảm xúc hay tình huống
 MIN_TAGS = 2                # ảnh chỉ dính nhóm lân cận qua từ khóa thường thì phải có ít nhất ngần này tag, một tag lẻ dễ là vô can
 # Từ đệm trong câu tìm, bỏ qua được
 FILLER = set("quá lắm vãi vl rất thật đang bị là và khi của con cái mặt vẻ kiểu ảnh hình meme cảm thấy một người này đó nhé à ạ "
              "rồi nha nhỉ nè thôi vậy luôn ơi cứ".split())
+
+LIGHTEST = 0.7              # tag trọng số 0 còn chừng này điểm, trọng số 10 được trọn điểm
+UNTAGGED = 0.9              # từ khóa thuộc một tag mà ảnh không được gắn
+
+
+def strength(weight: int) -> float:
+    """Trọng số 1..10 của tag -> phần điểm tìm kiếm được giữ lại."""
+    return LIGHTEST + (1 - LIGHTEST) * weight / tagger.MAX_WEIGHT
 
 
 class Table:
@@ -47,6 +55,10 @@ class Table:
         for term, groups in self.folded.items():
             for g in groups:
                 self.members.setdefault(g, set()).add(term)
+        self.covers: dict[str, list[str]] = {}      # nhóm -> các tag gom nhóm đó
+        for name, (_, covered) in tagger.TAGS.items():
+            for g in map(str.strip, covered.split(",")):
+                self.covers.setdefault(g, []).append(name)
 
     def split(self, toks: tuple, terms: dict | None = None) -> tuple[list[tuple[tuple, set[str]]], list[str]]:
         """Tách theo cụm dài nhất trước. Trả về ([(cụm, nhóm)], [từ không có trong bảng])."""
@@ -101,9 +113,27 @@ class Table:
         groups = set().union(*(g for _, g in self.units(toks)))
         return set().union(*(self.members.get(g, ()) for g in self.related(groups)))
 
+    def tags_near(self, toks: tuple) -> list[str]:
+        """Các tag cùng nghĩa hoặc gần nghĩa với câu tìm."""
+        near = self.related(set().union(*(g for _, g in self.units(toks))))
+        return [t for t in tagger.TAGS if not near.isdisjoint(self.tag(t))]
+
     def expand(self, groups) -> dict[str, float]:
         out = {n: NEIGHBOR for g in groups for n in self.near[g]}
         return out | {g: SAME for g in groups}
+
+
+@lru_cache(maxsize=16384)
+def covering(keyword: str) -> tuple[str, ...]:
+    """Các tag mà từ khóa này thuộc về: "tủi thân" -> buồn."""
+    return tuple({t for g in table().tag(keyword) for t in table().covers.get(g, ())})
+
+
+def keyword_strength(m: dict, keyword: str) -> float:
+    """Từ khóa nặng theo tag bao nó: "tủi thân" ở ảnh có buồn 9 đứng trên ở ảnh chỉ buồn 3. Từ không thuộc tag nào thì trọn điểm."""
+    if not (tags := covering(keyword)):
+        return 1.0
+    return max((strength(m["tags"][t]) for t in tags if t in m["tags"]), default=UNTAGGED)
 
 
 @lru_cache(maxsize=1)
@@ -116,7 +146,7 @@ def meaning(groups: set[str], m: dict) -> tuple[float, dict[str, float]]:
     t = table()
     idea = t.expand(groups)
     texts = {k: IN_TITLE for k in [m["title"] or "", *m["characters"]] if k}
-    tags = {k: 1.0 for k in m["keywords_vi"] + m["appearance"]} | {k: STRONG for k in m["emotions"] + m["user_tags"]}
+    tags = {k: keyword_strength(m, k) for k in m["keywords_vi"]} | {k: STRONG * strength(w) for k, w in m["tags"].items()}
     scores = {k: s for k, w in (texts | tags).items()
               if (s := w * max((idea.get(g, 0) * sure for g, sure in t.tag(k).items()), default=0))}
     if not scores or max(scores.values()) < NEIGHBOR * STRONG and len(scores) < MIN_TAGS:

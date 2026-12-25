@@ -9,8 +9,9 @@ Câu tìm được tách thành các ý (semantic.Table.units): "con mèo đang 
 - Khớp lỏng: đủ các từ nhưng nằm rải rác, sai dấu, hoặc mới gõ nửa từ. Chỉ dùng khi có quá ít ảnh khớp chặt, xếp phía dưới.
 
 Điểm một ảnh = chỗ khớp tốt nhất + một phần nhỏ của những chỗ khớp khác. Mỗi chỗ khớp tính theo:
-- Khớp ở đâu: cảm xúc, tiêu đề, từ khóa nói đúng nghĩa ảnh hơn là chữ nhắc thoáng qua trong mô tả (WEIGHTS).
+- Khớp ở đâu: tag, tiêu đề, từ khóa nói đúng nghĩa ảnh hơn là chữ nhắc thoáng qua trong mô tả (WEIGHTS).
 - Khớp gọn hay lẫn trong cụm dài: gõ "buồn" thì tag "buồn" hơn "buồn ngủ".
+- Trọng số của tag (bảng meme_tags, thang ở tagger.WEIGHTS), nhân cả vào từ khóa thuộc tag đó: ảnh buồn 9 đứng trên ảnh buồn 3.
 - Từ khóa đứng đầu danh sách hơn từ khóa cuối, vì người gắn tag xếp nghĩa mạnh nhất lên trước.
 - Đúng dấu hơn sai dấu (chỉ xét khi người tìm có gõ dấu), đúng cả từ hơn mới khớp phần đầu của từ.
 - Các từ nằm liền cụm hơn nằm rời nhau.
@@ -22,8 +23,8 @@ from functools import lru_cache
 from . import semantic  # chỉ dùng bảng nghĩa, không nạp model
 from .db import fold, words
 
-WEIGHTS = {"user_tags": 1.05, "type": 1.0, "appearance": 1.0, "emotions": 1.0, "title": 1.0, "keywords_vi": 0.95, "ocr_text": 0.9, "template": 0.9,
-           "characters": 0.85, "keywords_en": 0.8, "category": 0.5, "use_cases": 0.4, "description": 0.35}
+WEIGHTS = {"tags": 1.05, "type": 1.0, "title": 1.0, "keywords_vi": 0.95, "ocr_text": 0.9, "template": 0.9,
+           "characters": 0.85, "keywords_en": 0.8, "use_cases": 0.4, "description": 0.35}
 TEXTS = {"title", "ocr_text", "use_cases", "description"}  # câu văn; các trường còn lại là tag ngắn
 LAST_KEYWORD = 0.8      # từ khóa cuối danh sách còn chừng này so với từ khóa đầu
 WRONG_TONE = 0.35       # "cho" hoặc "chờ" khi người dùng gõ "chó"
@@ -117,6 +118,10 @@ def _items(q: Query, meme: dict) -> list[tuple]:
                 w = weight
                 if field in ("keywords_vi", "keywords_en"):
                     w *= 1 - (1 - LAST_KEYWORD) * pos / len(items)
+                if field == "tags":
+                    w *= semantic.strength(value[item])
+                elif field == "keywords_vi":
+                    w *= semantic.keyword_strength(meme, item)
                 out.append((field, w, tokens, hits))
     return out
 

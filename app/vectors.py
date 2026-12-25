@@ -84,7 +84,7 @@ def _text(v) -> str:
 def parts(m: dict) -> list[list[str]]:
     """Các phần chữ nói lên nghĩa của ảnh (dict từ db.row_to_dict); chia nhỏ vì model chỉ đọc 64 token mỗi lần."""
     kw = m["keywords_vi"][:16]
-    fields = [[m["title"]], [", ".join(m["emotions"] + m["user_tags"])], [", ".join(kw[:8]), ", ".join(kw[8:])],
+    fields = [[m["title"]], [", ".join(m["tags"])], [", ".join(kw[:8]), ", ".join(kw[8:])],
               m["use_cases"][:5], [m["description"]]]
     return [texts for f in fields if (texts := [t.lower() for t in f if t and t.strip()])]
 

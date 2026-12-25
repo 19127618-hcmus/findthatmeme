@@ -8,7 +8,7 @@ những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì b
 - `app/main.py` – API + phục vụ web (`/`); Vercel tự nhận `app` ở đây. Chạy local: `./run.sh` → http://127.0.0.1:8000
 - `app/config.py` – chọn chế độ: có `SUPABASE_DB_URL` → cloud; không có → local (`data/memes.db` + `data/uploads/`)
 - `app/db.py` – schema, tìm kiếm không dấu, sổ ảnh trùng · `app/pg.py` – kết nối Postgres, dịch cú pháp SQLite · `app/storage.py` – lưu ảnh
-- `app/tagger.py` – danh mục (`CATEGORIES`) và chuẩn hoá JSON tag
+- `app/tagger.py` – 50 tag cố định (`TAGS`), thang trọng số và chuẩn hoá JSON nhãn
 - `app/ranking.py` – chấm điểm xếp hạng kết quả tìm · `app/vectors.py` + `app/model/` – vector nghĩa · `app/semantic.py` + `app/meanings.py` – bảng nhóm nghĩa
 - `app/mp4.py` – kiểm tra và làm sạch video (không cần ffmpeg) · `tools/video.py` – chuyển mã, ảnh bìa, tờ khung hình (ffmpeg, chỉ ở máy local)
 - `tools/memes.py` – CLI cho Claude · `tools/push_cloud.py` – đẩy kho local lên cloud lần đầu
@@ -18,6 +18,14 @@ những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì b
 - SQL viết theo cú pháp SQLite nhưng phải chạy được cả trên Postgres (`RETURNING id`, `ON CONFLICT`, không `INSERT OR ...`).
 - Giao dịch nhiều câu lệnh phải dùng `conn.batch([...])`: trên Postgres mỗi `execute()` tự commit riêng.
 - Bảng mới trên Supabase phải bật RLS (danh sách trong `FTS_PG`, `app/db.py`), nếu không API công khai của Supabase đọc được.
+
+## Hệ thống tag
+- Chỉ có **50 tag cố định** (`TAGS` trong `app/tagger.py`), không còn danh mục, cảm xúc, ngoại hình hay tag thủ công tự do. Mỗi ảnh 1-5 tag, **tag nào cũng phải có trọng số 1-10**.
+  Lưu ở bảng `meme_tags(meme_id, tag, weight)`; tag lạ hay thiếu trọng số thì `tagger.tags` báo lỗi và không lưu gì.
+- `tools.memes tags` xem mỗi tag có bao nhiêu ảnh; `tools.memes tags <file.json>` thay tag của nhiều ảnh (`{"<id>": {"<tag>": 1..10}}`), không đụng nhãn khác.
+- Mỗi tag khai báo các nhóm nghĩa nó gom (`app/meanings.py`), tên tag phải là cụm có trong bảng nghĩa. Thêm, đổi, bỏ tag là việc người dùng quyết; đổi tên thì phải đổi cả trong `meme_tags`.
+- `keywords_vi`, `keywords_en` **không phải tag** mà là từ ẩn để tìm (hành động, câu nói, ngoại hình), không hiện trên web. Bỏ chúng thì mất khoảng 20% ảnh đáng ra phải tìm thấy (đã đo).
+- Cột cũ `emotions`, `appearance`, `user_tags` chỉ còn được đọc gộp vào `keywords_vi` (`LEGACY_WORDS`, `app/db.py`), `save` thì xoá trắng. `category`, `scores` không dùng nữa.
 
 ## Trạng thái meme
 | status | Nghĩa |
@@ -62,7 +70,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 |---|---|
 | Khách | xem, tìm kiếm, copy/tải ảnh **đã duyệt** |
 | user | + lưu ảnh yêu thích, đăng ảnh (`approved=0`, chờ admin duyệt), xem & rút lại ảnh chờ duyệt của mình |
-| admin | + duyệt/từ chối, sửa tay mọi nhãn (nút "Sửa nhãn") và tag thủ công, yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; quản lý người dùng; ảnh admin đăng không cần duyệt |
+| admin | + duyệt/từ chối, sửa tay mọi nhãn, tag và trọng số (nút "Sửa nhãn"), yêu cầu phân tích lại, xử lý ảnh trùng, xoá bất kỳ ảnh nào; quản lý người dùng; ảnh admin đăng không cần duyệt |
 
 - Ảnh user đăng: admin duyệt trên web → Claude phân tích ở lần chạy local sau → ảnh hiện công khai.
 - Ảnh nhập từ `inbox/` (Claude làm) coi như admin đăng: `approved=1`.
@@ -100,7 +108,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   - `dupes` quét toàn kho, ghi cặp mới và liệt kê cặp `open` → **mở cả 2 ảnh để so sánh**.
   - Khác nhau thật (khác chữ, khác đồ ghép): `different <id> <id>`.
   - Trùng thật: `merge <id giữ> <id xoá>` xoá hẳn một ảnh nên **phải hỏi người dùng trước**. Đề xuất giữ ảnh nét hơn;
-    dữ liệu và tag thủ công tự chuyển sang ảnh giữ lại.
+    dữ liệu và tag tự chuyển sang ảnh giữ lại nếu nó chưa có.
   - Admin cũng làm được trên web ở tab "🔁 Nghi trùng".
 - `original_name` (tên file gốc) thường chứa gợi ý nội dung – đọc nó khi gắn tag.
 
@@ -113,15 +121,17 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   Xoá ảnh có trong `JUDGED`, `SHORT` thì sửa lại đáp án ở đó.
 - Người dùng chủ yếu tìm 1-2 từ về cảm xúc, hành động, ngoại hình: ưu tiên nhóm câu này (`SHORT`) hơn câu dài. Mỗi hành động, nét ngoại hình là một nhóm riêng
   trong `app/meanings.py`, đừng gộp vào nhóm cảm xúc ("trợn mắt" không phải "doạ nạt").
-- Điểm cao: trùng khít tag cảm xúc/tag thủ công, có trong tiêu đề, từ khóa đứng **đầu** `keywords_vi`, đúng dấu, các từ liền cụm.
+- Điểm cao: trùng khít tag có trọng số cao, có trong tiêu đề, từ khóa đứng **đầu** `keywords_vi`, đúng dấu, các từ liền cụm.
   Điểm thấp: chỉ nhắc trong mô tả/`use_cases`, hoặc nằm trong từ ghép khác nghĩa ("buồn" trong "buồn ngủ", theo `meanings.py`).
-- Vì vậy khi gắn tag, thứ tự `keywords_vi` và từ trong `title`, `emotions` quyết định ảnh đứng ở đâu.
+- Trọng số của tag nhân vào cả khớp chữ lẫn bảng nghĩa (`semantic.strength`), và vào mọi từ khóa thuộc tag đó (`semantic.keyword_strength`):
+  từ khóa "rưng rưng" ở ảnh khóc 9 đứng trên ở ảnh khóc 5. Bấm một tag trên web thì ảnh xếp theo trọng số của tag đó.
+- Vì vậy trọng số, từ trong `title` và thứ tự `keywords_vi` quyết định ảnh đứng ở đâu.
 
 ## Ảnh đã lưu và ảnh hay dùng
 - Lưu (nút tim, tab "Đã lưu"): bảng `saves`, chỉ người đăng nhập. `PUT`/`DELETE /api/memes/{id}/save`.
 - Mỗi lần copy, chia sẻ, tải **thành công**, web gọi `POST /api/memes/{id}/use`; đếm theo ngày trong `meme_uses`. Khách gộp chung `user_id = 0`
   (không lưu ai dùng ảnh nào ở đó), mỗi IP chỉ tính một lượt mỗi giờ cho mỗi ảnh.
-- Trang chủ và danh mục khi không gõ câu tìm: tối đa `HOT_MAX` ảnh hay dùng trong `HOT_DAYS` ngày lên đầu (ảnh chính mình hay dùng trước, rồi của mọi người),
+- Trang chủ và hàng nút lọc khi không gõ câu tìm (bấm một tag thì trọng số xét trước hết): tối đa `HOT_MAX` ảnh hay dùng trong `HOT_DAYS` ngày lên đầu (ảnh chính mình hay dùng trước, rồi của mọi người),
   sau đó mới nhất trước (`db.hot_sql`). Kết quả tìm kiếm, tab duyệt và "Ảnh của tôi" không bị ảnh hưởng.
 - Gộp ảnh trùng thì lượt lưu, lượt dùng chuyển sang ảnh giữ lại; xoá ảnh hay tài khoản thì xoá theo.
 
@@ -135,7 +145,7 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   `tools.memes vectors` tính sẵn cho mọi tag, tình huống trong kho và từ trong bảng nghĩa: chạy sau mỗi đợt phân tích ảnh mới.
 - Đổi model, `vectors.parts` thì chạy `tools.build_semantic --center` rồi `tools.memes vectors --all`, không thì vector cũ và mới không so được với nhau.
 - Model lỗi thì tìm bằng chữ và bảng nghĩa. Bảng nghĩa không lưu gì trong DB nên sửa bảng là có hiệu lực ngay.
-- Sau khi phân tích ảnh mới: `.venv/bin/python -m tools.build_semantic --missing` liệt kê cảm xúc/tag thủ công chưa có trong bảng;
+- Sau khi phân tích ảnh mới: `.venv/bin/python -m tools.build_semantic --missing` liệt kê từ khóa có ở nhiều ảnh mà chưa có trong bảng;
   thêm từ đáng thêm vào đúng nhóm.
 - `app/model/model.onnx` chỉ có cấu trúc, trọng số nằm ở `weights.*` để onnxruntime map thẳng từ đĩa (nạp cả khối vào RAM tốn thêm ~250MB, đỉnh ~800MB).
   Đừng gộp lại, đừng bật lại prepacking/arena trong `vectors.py`.
@@ -162,19 +172,16 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
   "description": "1-3 câu: nội dung + ý nghĩa + khi nào dùng",
   "ocr_text": "chép nguyên văn chữ trên ảnh, giữ xuống dòng; không có thì \"\"",
   "template": "tên mẫu meme nếu chắc chắn, không thì \"\"",
-  "category": "một giá trị trong CATEGORIES của app/tagger.py",
   "characters": ["Tom", "Tom and Jerry"],
-  "appearance": ["béo", "mập ú"],
-  "emotions": ["gian xảo", "đắc ý"],
-  "keywords_vi": ["15-25 từ khóa"],
-  "keywords_en": ["10-15 từ khóa"],
+  "tags": {"gian xảo": 10, "đắc ý": 8, "cà khịa": 5},
+  "keywords_vi": ["10-20 từ ẩn để tìm"],
+  "keywords_en": ["5-10 từ"],
   "use_cases": ["3-5 tình huống cụ thể"],
   "language": "vi | en | none",
   "nsfw": false
 }
 ```
-Danh mục hợp lệ: hài hước, động vật, phim ảnh, anime, game, thể thao, chính trị, công việc, học tập,
-tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi tiếng, reaction, wholesome, dark humor, khác.
+`tags` chỉ lấy trong 50 tag này: vui, buồn cười, buồn, khóc, đau lòng, cô đơn, tủi thân, tức giận, khó chịu, giận dỗi, cay cú, sợ hãi, lo lắng, bất ngờ, khó hiểu, ngơ ngác, nghi ngờ, khinh bỉ, chê bai, ghê tởm, cà khịa, gian xảo, đắc ý, tự tin, ngầu, bất lực, cạn lời, cam chịu, mệt mỏi, chán nản, buồn ngủ, lười, ngại ngùng, gượng cười, xin lỗi, bất cần, trầm tư, đáng yêu, cầu xin, yêu thương, thả thính, thèm thuồng, đồng tình, từ chối, hóng hớt, đánh nhau, doạ nạt, chào hỏi, công việc, lầy lội. Nghĩa của từng tag xem `tools.memes tags`.
 
 ## Tiêu chuẩn tag
 - **Đọc theo nghĩa meme, không chỉ tả cảnh thật.** Với mỗi ảnh, trả lời đủ 3 câu trước khi viết JSON:
@@ -197,9 +204,10 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
   → cụm từ chính trong chữ trên ảnh → nhân vật/template → tình huống đời thường (deadline, sếp, crush…).
 - Viết thường, đúng chính tả có dấu, 1-4 từ mỗi từ khóa; tối đa 3 từ khóa chứa tên nhân vật;
   không dùng từ vô nghĩa như "meme", "hình ảnh", "reaction image".
-- `appearance` (ngoại hình): chỉ điền khi dáng người/con vật nổi bật tới mức là điểm gây cười hoặc người ta sẽ tìm theo nó
-  (béo, gầy, cơ bắp, hói, lùn, cao kều, bụng bự, mặt to…), 1-3 từ kèm từ đồng nghĩa hay gõ. **Không có gì nổi bật thì để `[]`**;
-  không ghi màu lông, quần áo, giới tính.
+- **Chọn 1-5 tag và chấm trọng số riêng cho từng ảnh**, theo mức rõ khi nhìn ảnh: 9-10 = nhìn là thấy ngay, nghĩa chính; 7-8 = thấy rõ;
+  5-6 = ý phụ, hoặc chỉ nhân vật phụ mang; 3-4 = thoáng qua; 1-2 = suy diễn (thường nên bỏ). Ít mà đúng hơn nhiều mà loãng: đa số ảnh chỉ cần 2-3 tag.
+  Đừng cho mọi tag 10: mèo đầu dấu hỏi là khó hiểu 9, ngơ ngác 6, buồn 4. Không có tag nào hợp thì báo người dùng, không tự đặt tag mới.
+- Ngoại hình nổi bật tới mức gây cười hoặc người ta sẽ tìm theo nó (béo, gầy, cơ bắp, hói, lùn, mặt to…) thì đưa 1-3 từ vào `keywords_vi`; không ghi màu lông, quần áo, giới tính.
 - Type (`gif`, `video`) tự suy ra từ đuôi file (`TYPES`, `app/db.py`), không lưu trong DB và **không cần ghi vào từ khóa**.
 - Meme có nhiều cách hiểu phổ biến → đưa từ khóa cho cả các cách hiểu đó.
 
@@ -232,7 +240,6 @@ tình yêu, gia đình, công nghệ, lập trình, đồ ăn, người nổi ti
   Xem chi tiết, copy, chia sẻ, tải về phải luôn dùng ảnh gốc (`url`). Bù ảnh thiếu: `tools.memes thumbs`.
   GIF trên lưới là ảnh tĩnh `thumb/<tên>.still.webp` kèm nhãn "GIF", bấm vào mới chạy (`gridSrc`): nhiều GIF cùng chạy làm nóng máy.
   Đổi cỡ/chất lượng thì phải đổi tên thư mục vì trình duyệt giữ ảnh 1 năm.
-- Tag thủ công của người dùng (`user_tags`) không bao giờ bị ghi đè khi `save`.
-- Admin bấm "Sửa nhãn" rồi lưu (`PUT /api/memes/{id}/labels`) thì ảnh thành `done`, `todo` bỏ qua ảnh đó. Khác tag thủ công, nhãn sửa tay **bị ghi đè**
+- Admin bấm "Sửa nhãn" rồi lưu (`PUT /api/memes/{id}/labels`) thì ảnh thành `done`, `todo` bỏ qua ảnh đó. Nhãn và tag sửa tay **bị ghi đè**
   nếu `save` lại, nên chỉ phân tích lại ảnh `done` khi người dùng yêu cầu.
 - Bấm "Yêu cầu phân tích lại" trên web đưa ảnh về `review`, lần chạy local sau `todo` sẽ liệt kê nó.

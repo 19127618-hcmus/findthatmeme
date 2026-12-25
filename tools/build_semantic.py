@@ -1,6 +1,6 @@
 """Bảo trì bảng nghĩa và model tìm kiếm trong app/model/.
 
-  python -m tools.build_semantic --missing     liệt kê cảm xúc và tag thủ công trong kho mà bảng nghĩa chưa có
+  python -m tools.build_semantic --missing     liệt kê từ khóa có ở nhiều ảnh mà bảng nghĩa chưa có
   python -m tools.build_semantic --center      tính lại vector trung bình (center.npz). Chỉ cần khi đổi model hay vectors.parts;
                                                xong phải chạy `python -m tools.memes vectors --all` để tính lại cả kho
   python -m tools.build_semantic --trim <dir>  tạo lại model từ <dir>/model_quantized.onnx + <dir>/tokenizer.json
@@ -10,6 +10,7 @@
 import json
 import re
 import sys
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -21,6 +22,7 @@ PART = 70 * 1024 * 1024     # GitHub chặn file trên 100MB
 LETTERS = "a-z0-9àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ"
 MAX_ASCII_ID = 60000        # token không dấu xếp theo độ phổ biến; phần sau hầu hết là mảnh từ của ngôn ngữ khác
 MAX_TOKENS = 64
+COMMON = 3                  # từ khóa có ở từ ngần này ảnh mới đáng đưa vào bảng nghĩa
 
 
 def write_model(model) -> None:
@@ -80,7 +82,7 @@ def _raw(m: dict):
 def center() -> None:
     from app import db
     from tools.search_eval import JUDGED
-    rows = db.connect().execute("SELECT * FROM memes WHERE status='done' ORDER BY id").fetchall()
+    rows = db.connect().execute(f"SELECT {db.ALL_COLUMNS} FROM memes m WHERE status='done' ORDER BY id").fetchall()
     with ProcessPoolExecutor(4) as pool:
         docs, uses = zip(*pool.map(_raw, [db.row_to_dict(r) for r in rows], chunksize=16))
     enc = vectors.Encoder()
@@ -92,8 +94,9 @@ def center() -> None:
 
 def missing() -> None:
     from app import db
-    rows = db.connect().execute("SELECT emotions, user_tags FROM memes WHERE status='done'").fetchall()
-    tags = {t for r in rows for f in ("emotions", "user_tags") for t in json.loads(r[f] or "[]")}
+    rows = db.connect().execute("SELECT keywords_vi FROM memes WHERE status='done'").fetchall()
+    used = Counter(t for r in rows for t in json.loads(r["keywords_vi"] or "[]"))
+    tags = {t for t, n in used.items() if n >= COMMON}
     print("\n".join(sorted(t for t in tags if not semantic.table().tag(t))) or "Bảng đã có đủ.")
 
 

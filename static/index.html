@@ -228,6 +228,7 @@
   .inp { width:100%; height:44px; padding:0 14px; margin-bottom:10px; border-radius:12px; border:1px solid var(--line); background:var(--tile); font-size:16px; } .inp::placeholder { color:var(--ink-3); opacity:1; }
   .field { display:block; font-size:13px; font-weight:500; } .field .inp { margin-top:5px; font-weight:400; }
   textarea.inp { height:auto; padding:10px 14px; line-height:1.5; resize:vertical; field-sizing:content; max-height:40dvh; }
+  .tagrow { display:grid; grid-template-columns:minmax(0,1fr) 110px 20px; align-items:center; gap:10px; } .tagrow input { width:100%; accent-color:var(--accent); } .tagrow output { text-align:right; font-variant-numeric:tabular-nums; }
   .check { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; } .check input { width:18px; height:18px; margin:0; accent-color:var(--accent); }
   #authErr { min-height:20px; margin:4px 0 8px; font-size:13px; } #authForm .primary { width:100%; min-height:44px; } .link { color:var(--ink); font-weight:600; }
   /* Đăng nhập, tạo tài khoản, quản lý người dùng */
@@ -1232,7 +1233,7 @@ async function copyImage(url, btn, id) {
   }
 }
 
-const tagList = (arr, cls = "tag") => `<div class="tags">${arr.map(t => `<button class="${cls}" data-q="${esc(t)}">${esc(t)}</button>`).join("")}</div>`;
+const tagList = (arr, weights = {}) => `<div class="tags">${arr.map(t => `<button class="tag" data-q="${esc(t)}">${esc(t)}${weights[t] ? ` <small aria-label="trọng số ${weights[t]} trên 10">${weights[t]}</small>` : ""}</button>`).join("")}</div>`;
 const sec = (label, html) => html ? `<div class="sec"><b>${label}</b>${html}</div>` : "";
 
 // Kiểu bố cục trên PC theo tỉ lệ ảnh; thiếu kích thước thì chia đôi như thường
@@ -1268,23 +1269,16 @@ async function openDetail(id) {
         ${saveBtn(m, "btn", `<span>${m.saved ? "Đã lưu" : "Lưu"}</span>`)}</div>
         ${kind?.share ? `<p class="muted sharehint">${shareHint()}</p>` : ""}</div>
       <div class="more">
+      ${sec("Tag", tagList(Object.keys(m.tags), m.tags))}
       ${sec("Type", m.type.length ? tagList(m.type.slice(0, 1)) : "")}
-      ${sec("Phân loại", m.category ? tagList([m.category]) : "")}
       ${sec("Template", m.template ? tagList([m.template]) : "")}
       ${sec("Chữ trên ảnh (OCR)", m.ocr_text ? `<div class="ocr">${esc(m.ocr_text)}</div>` : "")}
       ${sec("Nhân vật", m.characters.length ? tagList(m.characters) : "")}
-      ${sec("Ngoại hình", m.appearance.length ? tagList(m.appearance) : "")}
-      ${sec("Cảm xúc", m.emotions.length ? tagList(m.emotions) : "")}
-      ${sec("Từ khóa (VI)", m.keywords_vi.length ? tagList(m.keywords_vi) : "")}
-      ${sec("Từ khóa (EN)", m.keywords_en.length ? tagList(m.keywords_en) : "")}
       ${sec("Dùng khi", m.use_cases.length ? tagList(m.use_cases) : "")}
-      ${admin ? `<div class="sec"><b>Tag thủ công (cách nhau bởi dấu phẩy)</b>
-        <input id="utags" aria-label="Tag thủ công" class="inp" value="${esc(m.user_tags.join(", "))}"></div>`
-              : sec("Tag thêm", m.user_tags.length ? tagList(m.user_tags) : "")}
       <div class="actions">
         ${admin && !m.approved ? `<button class="btn primary" id="approve">${ic("check")}Duyệt</button>
                                   <button class="btn danger" id="del">Từ chối</button>` : ""}
-        ${admin ? `<button class="btn" id="saveTags">Lưu tag</button><button class="btn" id="editLabels">Sửa nhãn</button><button class="btn" id="reAn">Yêu cầu phân tích lại</button>` : ""}
+        ${admin ? `<button class="btn" id="editLabels">Sửa nhãn</button><button class="btn" id="reAn">Yêu cầu phân tích lại</button>` : ""}
         ${admin && m.approved ? `<button class="btn danger" id="del">Xoá</button>` : ""}
         ${ownPending && !admin ? `<button class="btn danger" id="del">Rút lại ảnh</button>` : ""}
       </div></div>
@@ -1301,11 +1295,6 @@ async function openDetail(id) {
   d.querySelector("[data-save]").onclick = e => toggleSave(e.currentTarget);
   const refresh = () => { load(); loadCats(); };
   if ($("#approve")) $("#approve").onclick = async () => { await api(`/api/memes/${id}/approve`, { method: "POST" }); toast(m.status === "done" ? "Đã duyệt, ảnh đã hiện công khai" : "Đã duyệt, ảnh sẽ hiện công khai sau khi được phân tích"); d.close(); refresh(); };
-  if ($("#saveTags")) $("#saveTags").onclick = async () => {
-    const user_tags = $("#utags").value.split(",").map(s => s.trim()).filter(Boolean);
-    await api(`/api/memes/${id}/tags`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_tags }) });
-    toast("Đã lưu tag"); load();
-  };
   if ($("#editLabels")) $("#editLabels").onclick = () => editLabels(m);
   if ($("#reAn")) $("#reAn").onclick = async () => { await api(`/api/memes/${id}/reanalyze`, { method: "POST" }); toast("Đã đưa về hàng chờ phân tích"); d.close(); refresh(); };
   if ($("#del")) $("#del").onclick = async () => {
@@ -1319,19 +1308,22 @@ function editLabels(m) {
   const area = (name, label, value, rows = 2) =>
     `<label class="field">${label}<textarea name="${name}" rows="${rows}" class="inp">\n${esc(value)}</textarea></label>`;
   const list = (name, label) => area(name, `${label} (cách nhau bởi dấu phẩy)`, m[name].join(", "));
+  // Mỗi dòng một tag trong danh sách cố định, kèm trọng số
+  const picked = Object.entries(m.tags);
+  const tagRow = ([tag, weight]) => `<div class="tagrow"><select class="inp" aria-label="Tag"><option value="">Không dùng</option>${Object.entries(allTags).map(([t, about]) =>
+    `<option value="${esc(t)}"${t === tag ? " selected" : ""}>${esc(t)} – ${esc(about)}</option>`).join("")}</select>
+    <input type="range" min="1" max="10" value="${weight}" aria-label="Trọng số"><output>${weight}</output></div>`;
   $("#dlg .info").innerHTML = `<form id="labelForm">
     <div class="dhead" style="margin-bottom:12px"><h2>Sửa nhãn</h2>
       <button class="btn round" type="button" id="close" aria-label="Đóng">${ic("x")}</button></div>
     ${m.status !== "done" ? `<p class="muted">Lưu xong, ảnh này được coi là đã phân tích${m.approved ? " và hiện công khai" : ""}.</p>` : ""}
     <label class="field">Tiêu đề<input name="title" required class="inp" value="${esc(m.title)}"></label>
     ${area("description", "Mô tả", m.description, 3)}
-    <label class="field">Phân loại<select name="category" class="inp">${categories.map(c =>
-      `<option${c === (m.category || "khác") ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
-    ${list("emotions", "Cảm xúc")}
-    ${list("keywords_vi", "Từ khóa tiếng Việt, quan trọng nhất đứng đầu")}
-    ${list("keywords_en", "Từ khóa tiếng Anh")}
+    <div class="field" id="tagRows">Tag và trọng số 1–10: nghĩa chính 9–10, ý phụ 5–6, thoáng qua 3–4
+      ${Array.from({ length: maxTags }, (_, i) => tagRow(picked[i] ?? ["", 5])).join("")}</div>
+    ${list("keywords_vi", "Từ ẩn để tìm, không hiện trên web: hành động, câu nói, ngoại hình. Quan trọng nhất đứng đầu")}
+    ${list("keywords_en", "Từ ẩn tiếng Anh")}
     ${list("characters", "Nhân vật")}
-    ${list("appearance", "Ngoại hình nổi bật: béo, gầy, cơ bắp… Không có thì để trống")}
     <label class="field">Template<input name="template" class="inp" value="${esc(m.template)}"></label>
     ${area("ocr_text", "Chữ trên ảnh (OCR)", m.ocr_text)}
     ${area("use_cases", "Dùng khi (mỗi dòng một tình huống)", m.use_cases.join("\n"), 3)}
@@ -1341,12 +1333,20 @@ function editLabels(m) {
   $("#dlg").scrollTop = 0;
   $("#close").onclick = () => $("#dlg").close();
   $("#cancelEdit").onclick = () => openDetail(m.id);
+  $("#tagRows").oninput = e => { if (e.target.type === "range") e.target.nextElementSibling.value = e.target.value; };
   $("#labelForm").onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target), btn = e.submitter ?? e.target.querySelector("[type=submit]");
     const body = { nsfw: f.has("nsfw") };
-    for (const k of ["title", "description", "category", "template", "ocr_text"]) body[k] = f.get(k);
-    for (const k of ["emotions", "keywords_vi", "keywords_en", "characters", "appearance"]) body[k] = f.get(k).split(/[,\n]/);
+    for (const k of ["title", "description", "template", "ocr_text"]) body[k] = f.get(k);
+    for (const k of ["keywords_vi", "keywords_en", "characters"]) body[k] = f.get(k).split(/[,\n]/);
+    body.tags = {};
+    for (const row of $("#tagRows").querySelectorAll(".tagrow")) {
+      const tag = row.querySelector("select").value;
+      if (tag in body.tags) { toast(`Tag “${tag}” bị chọn hai lần`); return; }
+      if (tag) body.tags[tag] = +row.querySelector("input").value;
+    }
+    if (!Object.keys(body.tags).length) { toast("Chọn ít nhất một tag"); return; }
     body.use_cases = f.get("use_cases").split("\n");
     btn.disabled = true;
     try {
@@ -1367,8 +1367,8 @@ $("#dlg").addEventListener("close", () => { dropLoading(); dropFrame(); });
 $("#dlg").addEventListener("close", e => { if (!e.target.open && location.pathname !== "/") { history.replaceState(null, "", "/"); document.title = "FindThatMeme – tìm meme theo ý nghĩa"; } });
 $("#dlg").addEventListener("cancel", e => { if (e.target.id === "dlg" && e.target.querySelector(".shot")) { e.preventDefault(); closeDialog(); } });  // phím Esc
 
-let maxBytes = 20 * 1048576, categories = [], allowRegister = true;
-fetch("/api/config").then(r => r.json()).then(c => { maxBytes = c.max_bytes; categories = c.categories; allowRegister = c.allow_register; });
+let maxBytes = 20 * 1048576, allTags = {}, maxTags = 5, allowRegister = true;
+fetch("/api/config").then(r => r.json()).then(c => { maxBytes = c.max_bytes; allTags = c.tags; maxTags = c.max_tags; allowRegister = c.allow_register; });
 
 // Ảnh tĩnh quá giới hạn thì nén thành JPEG ngay trên trình duyệt. GIF giữ nguyên vì nén sẽ mất chuyển động.
 async function shrink(file) {
