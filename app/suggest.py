@@ -1,5 +1,5 @@
-"""Danh sách từ khóa công khai cho extension Chrome (extension/): extension tải /suggest.json về rồi tự dò chữ người dùng đang gõ ngay trên máy,
-nên nội dung tin nhắn không bao giờ gửi lên máy chủ. Phần dò và chấm điểm nằm ở extension/match.js."""
+"""Danh sách từ khóa công khai cho extension Chrome bản 1.0, bản mới tìm qua /api/memes. Bản 1.0 tải /suggest.json về rồi tự dò chữ người dùng đang gõ ngay trên máy,
+nên nội dung tin nhắn không bao giờ gửi lên máy chủ. Phần dò và chấm điểm nằm trong extension bản đó."""
 
 from . import ranking, semantic, storage
 from .db import words

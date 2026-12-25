@@ -12,7 +12,7 @@ những ảnh trong kho chưa có dữ liệu (ảnh đã có dữ liệu thì b
 - `app/ranking.py` – chấm điểm xếp hạng kết quả tìm · `app/vectors.py` + `app/model/` – vector nghĩa · `app/semantic.py` + `app/meanings.py` – bảng nhóm nghĩa
 - `app/mp4.py` – kiểm tra và làm sạch video (không cần ffmpeg) · `tools/video.py` – chuyển mã, ảnh bìa, tờ khung hình (ffmpeg, chỉ ở máy local)
 - `tools/memes.py` – CLI cho Claude · `tools/push_cloud.py` – đẩy kho local lên cloud lần đầu
-- `extension/` – extension Chrome gợi ý meme khi gõ trên Facebook, Messenger · `app/suggest.py` – dữ liệu cho nó (`/suggest.json`)
+- `extension/` – extension Chrome tìm meme bằng `/meme` trên Facebook, Messenger · `app/suggest.py` – `/suggest.json` cho bản extension 1.0 cũ
 - `data/uploads/` – ở chế độ cloud chỉ là cache/backup, CLI tự tải ảnh còn thiếu về · `inbox/` – nơi người dùng thả ảnh thủ công
 - `.env` – chứa token: **không đọc, không in nội dung file này ra**; chỉ sửa đúng dòng cần sửa bằng `sed`
 - SQL viết theo cú pháp SQLite nhưng phải chạy được cả trên Postgres (`RETURNING id`, `ON CONFLICT`, không `INSERT OR ...`).
@@ -141,14 +141,17 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 - Vercel giới hạn 500MB mỗi function, hiện dùng khoảng 365MB; file trong `app/model/` phải dưới 100MB mỗi file (GitHub).
 
 ## Extension Chrome (`extension/`)
-- **Chữ người dùng gõ không được rời khỏi máy**: extension tải `/suggest.json` (từ khóa của ảnh công khai, CDN giữ chung, không đọc cookie) rồi tự dò trong `match.js`.
-  Không gọi `/api/memes?q=` với nội dung tin nhắn. Không tự gửi tin: chỉ đính file, người dùng bấm gửi.
-- `normalize`/`fold` trong `match.js` phải giống `words`/`fold` trong `app/db.py`. Từ chat quá thường gặp thì thêm vào `COMMON` (`app/suggest.py`), viết tắt thì vào `SHORT` (`match.js`).
+- Gõ `/meme mèo khóc` thì mới tìm (`COMMAND` trong `content.js`; nhận cả `/mêm` vì Telex tự bỏ dấu), dùng chung `/api/memes?q=` với web, gồm cả lượt `full=1` khi có `X-Partial`.
+  Chỉ gõ `/meme` thì hiện ảnh hay dùng từ `/first.json`. Gọi với `credentials: "omit"` để không lộ ảnh chưa duyệt.
+- **Chỉ phần chữ sau `/meme` được rời khỏi máy**, không gửi chữ khác trong ô. Không tự gửi tin: chỉ đính file, người dùng bấm gửi.
+- Đang ở lệnh `/meme` thì Enter là chọn ảnh, không được để trang gửi chữ lệnh đi. Chọn xong phải xoá đoạn lệnh, giữ chữ gõ trước đó (`eraseCommand`):
+  Facebook dùng Lexical, phải phát `beforeinput` chứ không chỉ `execCommand`. Sửa chỗ này thì thử cả ca trong ô chỉ có mỗi lệnh.
+- `/suggest.json` không còn được bản mới dùng, giữ lại cho người còn cài bản 1.0; bỏ được thì bỏ cùng `app/suggest.py`.
 - `content.js` tìm ô gõ bằng `EDITOR`, loại ô viết bài đăng bằng `POST` (theo nhãn tiếng Việt, tiếng Anh). Đính file bằng cách phát sự kiện `paste`; trang không nhận thì copy để người dùng tự dán.
 - Ảnh trên dải vẽ bằng canvas từ dữ liệu do `background.js` tải, vì CSP của Facebook chặn ảnh từ tên miền khác.
 - Nút "Tải extension" trên web tải `/extension.zip`, máy chủ đóng gói từ thư mục `extension/` nên đừng thêm thư mục này vào `.vercelignore`.
   Sửa code extension thì tăng `version` trong `manifest.json`; người đã cài tay phải tự tải lại bản mới.
-- Đổi tên miền thì sửa `config.js`, `manifest.json`, `popup.html`, link trong `content.js`. Đổi dạng `/suggest.json` thì bản extension đã cài vẫn phải đọc được.
+- Đổi tên miền thì sửa `config.js`, `manifest.json`, `popup.html`, link trong `content.js`. Đổi dạng `/api/memes`, `/first.json` thì bản extension đã cài vẫn phải đọc được.
 
 ## JSON khi `save`
 ```json

@@ -435,7 +435,7 @@ def first_page():
 
 @app.get("/suggest.json", include_in_schema=False)
 def suggest_index():
-    """Từ khóa của mọi ảnh công khai cho extension Chrome. CDN giữ chung nên KHÔNG được đọc cookie hay phụ thuộc người xem."""
+    """Từ khóa của mọi ảnh công khai cho extension Chrome bản 1.0 (bản mới tìm qua /api/memes). CDN giữ chung nên KHÔNG được đọc cookie hay phụ thuộc người xem."""
     clause, params = visible_sql(None)
     with lock:
         rows = conn.execute(f"SELECT {db.SEARCH_COLUMNS} FROM memes m WHERE {clause} ORDER BY m.id DESC", params).fetchall()

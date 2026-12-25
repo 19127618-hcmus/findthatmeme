@@ -40,8 +40,9 @@ Mỗi ảnh có SHA-256 và hai perceptual hash, nên ảnh bị nén lại, đ�
 Cặp nghi trùng được ghi vào sổ; admin xem ở tab "🔁 Nghi trùng" để giữ một ảnh hoặc đánh dấu là khác nhau.
 
 ## Extension Chrome cho Facebook và Messenger (`extension/`)
-Gõ bình luận hoặc tin nhắn thì một dải meme hợp nội dung hiện ngay trên ô gõ; bấm một cái là đính vào, bạn tự bấm gửi.
-Chữ bạn gõ được dò ngay trên máy, không gửi đi đâu.
+Gõ `/meme mèo khóc` trong ô bình luận hoặc tin nhắn thì dải meme hiện ngay trên ô gõ, kết quả giống ô tìm trên web. Phím ← → để chọn, Enter (hoặc bấm chuột) để đính,
+Esc để đóng. Chọn xong đoạn `/meme ...` tự biến mất, bạn tự bấm gửi. Chỉ gõ `/meme` thì hiện ảnh hay dùng.
+Chỉ phần chữ sau `/meme` được gửi lên web để tìm.
 
 Cài đặt:
 0. Người khác: bấm **Tải extension** trên web (chỉ hiện trên máy tính) rồi giải nén; ở máy này thì dùng luôn thư mục `extension`.
@@ -50,7 +51,6 @@ Cài đặt:
 3. Tải lại các tab Facebook, Messenger đang mở.
 
 Muốn tắt tạm: bấm icon extension rồi bỏ tích. Sửa code extension thì bấm nút tải lại ở `chrome://extensions`, rồi tải lại tab Facebook.
-Extension lấy danh sách từ khóa từ `/suggest.json` trên web (tự cập nhật khoảng 30 phút một lần khi đang dùng), nên web phải được deploy bản có đường này.
 
 ## Chạy web ở máy local
 `./run.sh` → http://127.0.0.1:8000. Không có `SUPABASE_DB_URL` trong `.env` thì dùng `data/` (SQLite) như cũ.
