@@ -27,7 +27,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from app import config, db, imghash, mp4, semantic, storage, tagger, vectors
+from app import config, db, imgclean, imghash, mp4, semantic, storage, tagger, vectors
 from tools import video
 
 INBOX = config.ROOT / "inbox"
@@ -117,7 +117,7 @@ def import_file(p: Path, force: bool = False):
                 dup = db.find_duplicates(conn, data, video.poster(out))
         else:
             dup = db.find_duplicates(conn, p.read_bytes())
-    except mp4.VideoError as e:
+    except (mp4.VideoError, imgclean.ImageError) as e:
         print(f"LỖI ({e}): {p.name} -> inbox/_loi/")
         _move(p, "_loi")
         return

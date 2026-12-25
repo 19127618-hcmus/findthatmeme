@@ -308,7 +308,7 @@ MAX_POSTER = 1024 * 1024
 def _upload_one(f: UploadFile, force: bool, user: dict, poster: UploadFile | None) -> dict:
     from PIL.Image import DecompressionBombError
 
-    from . import imghash
+    from . import imgclean, imghash
     ext = Path(f.filename or "").suffix.lower()
     video = ext in config.VIDEO
     if not video and ext not in config.ALLOWED:
@@ -323,7 +323,7 @@ def _upload_one(f: UploadFile, force: bool, user: dict, poster: UploadFile | Non
     with lock:
         try:
             dup = db.find_duplicates(conn, data, cover)
-        except mp4.VideoError as e:
+        except (mp4.VideoError, imgclean.ImageError) as e:
             return {"name": f.filename, "error": str(e)}
         except (OSError, ValueError, SyntaxError, DecompressionBombError):  # Pillow không đọc được ảnh
             return {"name": f.filename, "error": "File ảnh bị hỏng hoặc không đọc được"}

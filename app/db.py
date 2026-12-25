@@ -207,10 +207,15 @@ def find_duplicates(conn, data: bytes, poster: bytes | None = None) -> dict:
     video = mp4.clean(data) if poster else None
     with Image.open(io.BytesIO(poster or data), formats=["JPEG", "PNG", "GIF", "WEBP"]) as im:  # JPEG gồm cả MPO
         if im.width * im.height > MAX_PIXELS:
-            raise ValueError("Ảnh có quá nhiều điểm ảnh")
+            raise imgclean.ImageError("Ảnh có quá nhiều điểm ảnh")
+        if im.width * im.height * getattr(im, "n_frames", 1) > storage.MAX_ANIMATED_PIXELS:
+            raise imgclean.ImageError("Ảnh động quá lớn hoặc quá nhiều khung hình")
         ext = ".mp4" if video else FORMATS[im.format]
         clean = video["data"] if video else imgclean.clean(data, ext, im.getexif().get(0x0112, 1))
         cands = imghash.compute_with_mirror(im)
+    if not video:  # bản đã làm sạch mới là bản được lưu, nên phải chắc nó còn mở được
+        with Image.open(io.BytesIO(clean), formats=["JPEG", "PNG", "GIF", "WEBP"]) as im:
+            im.load()
     digest = hashlib.sha256(clean).hexdigest()
     same = {digest, hashlib.sha256(data).hexdigest()}  # ảnh cũ trong kho được băm khi còn nguyên thông tin ẩn
     rows = conn.execute("SELECT id, sha256, phash, dhash, duration FROM memes").fetchall()

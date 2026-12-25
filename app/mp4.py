@@ -122,6 +122,9 @@ def _clean(data: bytes) -> dict:
             _wipe(buf, *trak[1:])
             continue
         stbl = _child(buf, trak, b"mdia", b"minf", b"stbl")
+        dref = _child(buf, trak, b"mdia", b"minf", b"dinf", b"dref")
+        if any(not buf[body + 3] & 1 for _, _, body, _ in _boxes(buf, dref[2] + 8, dref[3])):
+            raise VideoError("Video này trỏ tới dữ liệu ở nơi khác, web không nhận")
         stsd = _child(buf, stbl, b"stsd")
         entries = [b for b in _boxes(buf, stsd[2] + 8, stsd[3])]
         codecs = {b[0] for b in entries}

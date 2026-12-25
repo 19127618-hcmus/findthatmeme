@@ -97,7 +97,9 @@ Với lô lớn (>30 ảnh) nên báo người dùng trước vì xem ảnh tố
 - Trang chủ có CSP chỉ cho chạy đúng các đoạn `<script>` trong `static/index.html` (`page_csp`): **không dùng `onclick="..."` hay thuộc tính `on*` nào trong HTML**,
   gắn sự kiện bằng JS. Thêm script, font, ảnh hay API từ tên miền khác thì phải thêm vào `page_csp`.
 - Mọi giới hạn số lượt (đăng nhập, đăng ký, chạy model) khai báo ở `LIMITS` trong `app/auth.py`, đếm bằng `auth.allow`, lưu ở bảng `login_fails`.
-- Ảnh tải lên: chỉ giải mã JPEG/PNG/GIF/WebP, tối đa `db.MAX_PIXELS`, đuôi file lấy theo nội dung thật, và bỏ GPS/EXIF (`app/imgclean.py`) trước khi lưu.
+- Ảnh tải lên: chỉ giải mã JPEG/PNG/GIF/WebP, tối đa `db.MAX_PIXELS`, đuôi file lấy theo nội dung thật, và làm sạch (`app/imgclean.py`) trước khi lưu:
+  chỉ giữ các phần cần để hiện ảnh (danh sách `_KEEP`), nên GPS/EXIF, chú thích, khối lạ và mã nối đuôi file đều bị bỏ. Đừng đổi thành danh sách phần phải bỏ.
+- Đăng xong là công khai ngay, nên web luôn cho xem lại và hỏi trước khi gửi (`pickFiles`), kể cả khi dán hay thả ảnh. Đừng bỏ bước này.
 - API không trả người đăng và tên file gốc cho người không liên quan (`load_meme`); thêm trường riêng tư mới thì loại ở đó.
 - Web không nhận URL từ người dùng. Nếu thêm tính năng tải ảnh từ link thì phải chặn IP nội bộ, kể cả sau chuyển hướng (SSRF).
 - Kết nối Postgres bắt buộc TLS. Bản local chỉ nghe ở `127.0.0.1`; trong code và tài liệu ghi `127.0.0.1`, không ghi `localhost`.
